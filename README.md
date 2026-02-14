@@ -2,6 +2,8 @@
 
 A full-stack web application for AI-powered audio separation, generation, mixing, and transcription. Built with FastAPI, Celery, PostgreSQL, Redis, and vanilla JavaScript.
 
+![Audio Segmentation GUI Screenshot](Screenshot%202026-02-14%20095933.png)
+
 ## Features
 
 ### Audio Separation
