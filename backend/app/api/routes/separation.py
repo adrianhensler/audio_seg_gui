@@ -51,6 +51,7 @@ async def start_separation(
         job_id=job.id,
         user_id=user.id,
         file_path=audio_file.file_path,
+        source_filename=audio_file.original_filename,
         params={
             "model_name": req.model_name,
             "output_format": req.output_format,

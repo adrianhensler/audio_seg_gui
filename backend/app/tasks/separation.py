@@ -73,7 +73,7 @@ def _create_audio_file(user_id: int, filename: str, original_filename: str,
 
 
 @celery_app.task(bind=True, name="tasks.separate_audio")
-def separate_audio(self, job_id: int, user_id: int, file_path: str, params: dict):
+def separate_audio(self, job_id: int, user_id: int, file_path: str, params: dict, source_filename: str = "audio"):
     """Run Demucs audio separation."""
     try:
         _update_job(job_id, status="processing", started_at=datetime.utcnow(), progress_percent=10)
@@ -113,10 +113,14 @@ def separate_audio(self, job_id: int, user_id: int, file_path: str, params: dict
             with open(stem_path, "wb") as f:
                 f.write(resp.content)
 
+            # Name stems after the source file, e.g. "mysong_vocals.mp3"
+            base_name = source_filename.rsplit(".", 1)[0] if "." in source_filename else source_filename
+            ext = params.get("output_format", "mp3")
+
             stem_file_id = _create_audio_file(
                 user_id=user_id,
-                filename=f"{job_id}_{stem_name}.mp3",
-                original_filename=f"{stem_name}.mp3",
+                filename=f"{job_id}_{stem_name}.{ext}",
+                original_filename=f"{base_name}_{stem_name}.{ext}",
                 file_path=stem_path,
                 file_size=len(resp.content),
                 file_type="stem",
