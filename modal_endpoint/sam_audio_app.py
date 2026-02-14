@@ -149,8 +149,11 @@ class SAMAudioInference:
 
         Returns (target_tensor, residual_tensor) on CPU.
         """
+        import contextlib
         import torch
         import torchaudio
+
+        amp_ctx = torch.autocast("cuda", dtype=torch.float16) if self.device == "cuda" else contextlib.nullcontext()
 
         CHUNK_SEC = 30
         OVERLAP_SEC = 5
@@ -188,7 +191,7 @@ class SAMAudioInference:
                     descriptions=[description],
                 ).to(self.device)
 
-            with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
+            with torch.inference_mode(), amp_ctx:
                 result = self.model.separate(batch, predict_spans=False, reranking_candidates=1)
 
             target = ensure_2d(result.target)
@@ -256,7 +259,7 @@ class SAMAudioInference:
                         descriptions=[description],
                     ).to(self.device)
 
-                with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
+                with torch.inference_mode(), amp_ctx:
                     result = self.model.separate(batch, predict_spans=False, reranking_candidates=1)
 
                 target_chunks.append(ensure_2d(result.target))
