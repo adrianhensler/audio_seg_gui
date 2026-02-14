@@ -537,11 +537,22 @@ async function refreshJobs() {
           <span class="text-dim text-sm">${j.progress_percent}%</span>
           ${j.status === 'pending' || j.status === 'processing' ?
             `<button class="btn btn-sm btn-danger" onclick="cancelJob(${j.id})">Cancel</button>` : ''}
+          ${j.status === 'completed' && j.output_data?.transcription ?
+            `<button class="btn btn-sm btn-secondary" onclick="viewTranscription(${j.id})">View</button>` : ''}
         </div>
       `;
     }).join('');
   } catch (err) { toast(err.message, 'error'); }
 }
+
+window.viewTranscription = async (id) => {
+  try {
+    const job = await api.get(`/api/v1/jobs/${id}`);
+    if (job.output_data?.transcription) {
+      showTranscription(job.output_data);
+    }
+  } catch (err) { toast(err.message, 'error'); }
+};
 
 window.cancelJob = async (id) => {
   try {
