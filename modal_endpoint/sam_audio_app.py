@@ -93,20 +93,29 @@ class SAMAudioInference:
         logger.info("SAM Audio model loaded on %s (sample_rate=%d)", self.device, self.sample_rate)
 
     def _download_audio(self, audio_url: str) -> str:
-        """Download audio from URL to a temp file, return path."""
-        import httpx
+        """Download audio from URL or data URI to a temp file, return path."""
+        if audio_url.startswith("data:"):
+            # Handle base64 data URI: data:audio/wav;base64,...
+            header, b64_data = audio_url.split(",", 1)
+            suffix = ".wav"
+            if "audio/" in header:
+                ext = header.split("audio/")[1].split(";")[0]
+                suffix = f".{ext}"
+            content = base64.b64decode(b64_data)
+        else:
+            import httpx
+            resp = httpx.get(
+                audio_url,
+                timeout=120.0,
+                follow_redirects=True,
+                headers={"User-Agent": "Mozilla/5.0 (compatible; SAMAudio/1.0)"},
+            )
+            resp.raise_for_status()
+            suffix = Path(audio_url.split("?")[0]).suffix or ".wav"
+            content = resp.content
 
-        resp = httpx.get(
-            audio_url,
-            timeout=120.0,
-            follow_redirects=True,
-            headers={"User-Agent": "Mozilla/5.0 (compatible; SAMAudio/1.0)"},
-        )
-        resp.raise_for_status()
-
-        suffix = Path(audio_url.split("?")[0]).suffix or ".wav"
         tmp = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
-        tmp.write(resp.content)
+        tmp.write(content)
         tmp.close()
         return tmp.name
 
@@ -185,6 +194,8 @@ class SAMAudioInference:
                     result = self.model.separate(batch, predict_spans=False, reranking_candidates=1)
 
                 stems[stem_name] = self._tensor_to_base64(result.target)
+                del batch, result
+                torch.cuda.empty_cache()
 
             return stems
         finally:
