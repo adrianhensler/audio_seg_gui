@@ -1,5 +1,5 @@
 modal>=0.64
-sam-audio-infer
+sam_audio @ git+https://github.com/facebookresearch/sam-audio.git
 torch>=2.1
 torchaudio>=2.1
 soundfile
