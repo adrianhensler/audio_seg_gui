@@ -301,7 +301,8 @@ function setupGeneration() {
       toast('TTS job queued', 'success');
       pollJob(job.id, (j) => {
         if (j.output_data?.file_id) {
-          toast('Speech generated! Check Library.', 'success');
+          toast('Speech generated!', 'success');
+          refreshLibrary();
         }
       });
     } catch (err) { toast(err.message, 'error'); }
@@ -321,7 +322,8 @@ function setupGeneration() {
       toast('Audio generation job queued', 'success');
       pollJob(job.id, (j) => {
         if (j.output_data?.file_id) {
-          toast('Audio generated! Check Library.', 'success');
+          toast('Audio generated!', 'success');
+          refreshLibrary();
         }
       });
     } catch (err) { toast(err.message, 'error'); }
@@ -636,7 +638,7 @@ function setupWebSocket() {
       if (data.status === 'completed') {
         toast(`Job #${data.job_id} completed!`, 'success');
         refreshJobs();
-        if (currentView === 'library') refreshLibrary();
+        refreshLibrary();
       } else if (data.status === 'failed') {
         toast(`Job #${data.job_id} failed`, 'error');
         refreshJobs();

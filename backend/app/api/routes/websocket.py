@@ -3,9 +3,10 @@
 import asyncio
 import json
 import logging
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query
-from sqlalchemy import select
+from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import async_session
@@ -57,10 +58,16 @@ async def websocket_jobs(websocket: WebSocket, token: str = Query(...)):
         # Poll jobs for updates and push to client
         while True:
             async with async_session() as db:
+                # Include active jobs + recently completed/failed (last 10s)
+                # so the frontend receives the final status transition
+                recent_cutoff = datetime.utcnow() - timedelta(seconds=10)
                 result = await db.execute(
                     select(Job).where(
                         Job.user_id == user_id,
-                        Job.status.in_(["pending", "processing"]),
+                        or_(
+                            Job.status.in_(["pending", "processing"]),
+                            Job.completed_at >= recent_cutoff,
+                        ),
                     )
                 )
                 active_jobs = result.scalars().all()
