@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Audio Segmentation</title>
-  <link rel="stylesheet" href="/css/main.css?v=3">
+  <link rel="stylesheet" href="/css/main.css?v=4">
 </head>
 <body>
   <div class="app-container">
@@ -49,6 +49,55 @@
         <div class="card hidden" id="uploaded-file-card">
           <h2>Uploaded File</h2>
           <div id="uploaded-file-info"></div>
+
+          <!-- Separation options -->
+          <div class="mt-16" id="separation-options">
+            <div class="form-group">
+              <label>Engine</label>
+              <div class="flex gap-8" id="engine-selector">
+                <label class="radio-label">
+                  <input type="radio" name="sep-engine" value="demucs" checked> Demucs
+                </label>
+                <label class="radio-label hidden" id="sam-audio-radio">
+                  <input type="radio" name="sep-engine" value="sam_audio"> SAM Audio
+                </label>
+              </div>
+            </div>
+
+            <!-- SAM Audio mode selector (hidden when Demucs selected) -->
+            <div class="hidden" id="sam-audio-options">
+              <div class="form-group">
+                <label>Mode</label>
+                <div class="tabs tabs-sm" id="sam-mode-tabs">
+                  <div class="tab active" data-sam-mode="stems">Stems</div>
+                  <div class="tab" data-sam-mode="text">Text Prompt</div>
+                  <div class="tab" data-sam-mode="span">Time Span</div>
+                </div>
+              </div>
+
+              <!-- Text prompt input -->
+              <div class="form-group hidden" id="sam-text-group">
+                <label for="sam-text-prompt">What to extract</label>
+                <input type="text" id="sam-text-prompt" placeholder='e.g. "acoustic guitar", "dog barking", "piano"'>
+              </div>
+
+              <!-- Span inputs -->
+              <div class="hidden" id="sam-span-group">
+                <div class="flex gap-16">
+                  <div class="form-group" style="flex:1">
+                    <label for="sam-span-start">Start (seconds)</label>
+                    <input type="number" id="sam-span-start" value="0" min="0" step="0.1">
+                  </div>
+                  <div class="form-group" style="flex:1">
+                    <label for="sam-span-end">End (seconds)</label>
+                    <input type="number" id="sam-span-end" value="5" min="0" step="0.1">
+                  </div>
+                </div>
+                <p class="text-dim text-sm">Mark a reference time range — SAM Audio will extract that sound throughout the whole file.</p>
+              </div>
+            </div>
+          </div>
+
           <div class="mt-16 flex gap-8">
             <button class="btn btn-primary" id="start-separation-btn">Separate Audio</button>
           </div>
@@ -191,6 +240,58 @@
     </div>
   </div>
 
+  <!-- Separation options modal (for library "Separate" button) -->
+  <div class="modal-backdrop hidden" id="sep-modal">
+    <div class="modal">
+      <h3>Separate Audio</h3>
+      <input type="hidden" id="sep-modal-file-id">
+
+      <div class="form-group">
+        <label>Engine</label>
+        <div class="flex gap-8" id="sep-modal-engine">
+          <label class="radio-label">
+            <input type="radio" name="sep-modal-engine" value="demucs" checked> Demucs
+          </label>
+          <label class="radio-label hidden" id="sep-modal-sam-radio">
+            <input type="radio" name="sep-modal-engine" value="sam_audio"> SAM Audio
+          </label>
+        </div>
+      </div>
+
+      <div class="hidden" id="sep-modal-sam-options">
+        <div class="form-group">
+          <label>Mode</label>
+          <div class="tabs tabs-sm" id="sep-modal-mode-tabs">
+            <div class="tab active" data-sep-modal-mode="stems">Stems</div>
+            <div class="tab" data-sep-modal-mode="text">Text Prompt</div>
+            <div class="tab" data-sep-modal-mode="span">Time Span</div>
+          </div>
+        </div>
+        <div class="form-group hidden" id="sep-modal-text-group">
+          <label for="sep-modal-text-prompt">What to extract</label>
+          <input type="text" id="sep-modal-text-prompt" placeholder='e.g. "acoustic guitar"'>
+        </div>
+        <div class="hidden" id="sep-modal-span-group">
+          <div class="flex gap-16">
+            <div class="form-group" style="flex:1">
+              <label for="sep-modal-span-start">Start (sec)</label>
+              <input type="number" id="sep-modal-span-start" value="0" min="0" step="0.1">
+            </div>
+            <div class="form-group" style="flex:1">
+              <label for="sep-modal-span-end">End (sec)</label>
+              <input type="number" id="sep-modal-span-end" value="5" min="0" step="0.1">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="sep-modal-cancel">Cancel</button>
+        <button class="btn btn-primary" id="sep-modal-start">Start Separation</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Session modal -->
   <div class="modal-backdrop hidden" id="session-modal">
     <div class="modal">
@@ -210,7 +311,20 @@
     </div>
   </div>
 
-  <script src="/js/api.js?v=3"></script>
-  <script src="/js/app.js?v=3"></script>
+  <!-- Transcription result modal -->
+  <div class="modal-backdrop hidden" id="transcription-modal">
+    <div class="modal" style="max-width: 640px;">
+      <h3>Transcription</h3>
+      <div class="text-dim text-sm" id="transcription-lang" style="margin-bottom: 8px;"></div>
+      <pre id="transcription-text" style="white-space: pre-wrap; word-wrap: break-word; background: var(--bg-tertiary); padding: 16px; border-radius: 8px; max-height: 400px; overflow-y: auto; font-size: 14px;"></pre>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" onclick="navigator.clipboard.writeText(document.getElementById('transcription-text').textContent); this.textContent='Copied!'; setTimeout(()=>this.textContent='Copy', 1500)">Copy</button>
+        <button class="btn btn-primary" onclick="document.getElementById('transcription-modal').classList.add('hidden')">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/api.js?v=5"></script>
+  <script src="/js/app.js?v=5"></script>
 </body>
 </html>

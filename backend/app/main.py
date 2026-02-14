@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
-from app.api.routes import auth, upload, separation, generation, mixing, library, jobs, sessions, websocket
+from app.api.routes import auth, upload, separation, generation, mixing, library, jobs, sessions, websocket, transcription
 
 settings = get_settings()
 
@@ -42,6 +42,7 @@ app.include_router(mixing.router)
 app.include_router(library.router)
 app.include_router(jobs.router)
 app.include_router(sessions.router)
+app.include_router(transcription.router)
 app.include_router(websocket.router)
 
 # Serve frontend as static files – MUST be last (catch-all)

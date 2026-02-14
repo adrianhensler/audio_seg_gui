@@ -9,6 +9,7 @@ let currentUser = null;
 let lastUploadedFileId = null;
 let mixerTracks = [];
 let ws = null;
+let samAudioAvailable = false;
 
 // ── Init ─────────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', async () => {
@@ -27,13 +28,30 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   setupNavigation();
   setupUpload();
+  setupSeparationOptions();
   setupGeneration();
   setupMixer();
   setupLibrary();
   setupSessions();
+  setupSepModal();
   setupWebSocket();
   refreshJobs();
+  loadSeparationConfig();
 });
+
+// ── Separation Config (check if SAM Audio is available) ──────────────
+async function loadSeparationConfig() {
+  try {
+    const config = await api.get('/api/v1/separation/config');
+    samAudioAvailable = config.engines.includes('sam_audio');
+    if (samAudioAvailable) {
+      document.getElementById('sam-audio-radio').classList.remove('hidden');
+      document.getElementById('sep-modal-sam-radio').classList.remove('hidden');
+    }
+  } catch {
+    // SAM Audio stays hidden if config endpoint fails
+  }
+}
 
 // ── Navigation ───────────────────────────────────────────────────────
 function setupNavigation() {
@@ -94,6 +112,52 @@ function setupUpload() {
   document.getElementById('start-separation-btn').addEventListener('click', startSeparation);
 }
 
+// ── Separation Options (engine/mode switching) ───────────────────────
+function setupSeparationOptions() {
+  // Engine radio toggle
+  document.querySelectorAll('input[name="sep-engine"]').forEach(radio => {
+    radio.addEventListener('change', () => {
+      const isSam = radio.value === 'sam_audio';
+      document.getElementById('sam-audio-options').classList.toggle('hidden', !isSam);
+    });
+  });
+
+  // SAM Audio mode tabs
+  document.querySelectorAll('#sam-mode-tabs .tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('#sam-mode-tabs .tab').forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      const mode = tab.dataset.samMode;
+      document.getElementById('sam-text-group').classList.toggle('hidden', mode !== 'text');
+      document.getElementById('sam-span-group').classList.toggle('hidden', mode !== 'span');
+    });
+  });
+}
+
+function getSelectedSepParams(prefix = '') {
+  // prefix is '' for upload view, 'sep-modal-' for library modal
+  const engineRadio = document.querySelector(`input[name="${prefix ? 'sep-modal-engine' : 'sep-engine'}"]:checked`);
+  const engine = engineRadio ? engineRadio.value : 'demucs';
+
+  const params = { engine };
+
+  if (engine === 'sam_audio') {
+    const modeTabSelector = prefix ? '#sep-modal-mode-tabs .tab.active' : '#sam-mode-tabs .tab.active';
+    const activeTab = document.querySelector(modeTabSelector);
+    const mode = activeTab ? (activeTab.dataset.samMode || activeTab.dataset.sepModalMode || 'stems') : 'stems';
+    params.mode = mode;
+
+    if (mode === 'text') {
+      params.text_prompt = document.getElementById(prefix ? 'sep-modal-text-prompt' : 'sam-text-prompt').value.trim();
+    } else if (mode === 'span') {
+      params.span_start = parseFloat(document.getElementById(prefix ? 'sep-modal-span-start' : 'sam-span-start').value) || 0;
+      params.span_end = parseFloat(document.getElementById(prefix ? 'sep-modal-span-end' : 'sam-span-end').value) || 5;
+    }
+  }
+
+  return params;
+}
+
 async function handleFileUpload(file) {
   toast('Uploading...', 'info');
   try {
@@ -121,9 +185,19 @@ async function handleFileUpload(file) {
 
 async function startSeparation() {
   if (!lastUploadedFileId) return;
+
+  const sepParams = getSelectedSepParams();
+
+  // Validate text mode
+  if (sepParams.engine === 'sam_audio' && sepParams.mode === 'text' && !sepParams.text_prompt) {
+    toast('Enter a text prompt describing what to extract', 'error');
+    return;
+  }
+
   toast('Starting separation...', 'info');
   try {
-    const job = await api.post('/api/v1/separation/start', { file_id: lastUploadedFileId });
+    const body = { file_id: lastUploadedFileId, ...sepParams };
+    const job = await api.post('/api/v1/separation/start', body);
     toast('Separation job queued', 'success');
     pollJob(job.id, displayStemResults);
   } catch (err) {
@@ -137,14 +211,67 @@ function displayStemResults(job) {
   const card = document.getElementById('separation-results-card');
   card.classList.remove('hidden');
 
+  const mode = job.output_data.mode;
   const grid = document.getElementById('stems-grid');
-  grid.innerHTML = job.output_data.stems.map(s => `
-    <div class="stem-card">
-      <div class="stem-name">${s.stem_name}</div>
-      <audio controls src="${api.downloadUrl(s.file_id)}"></audio>
-      <a class="btn btn-sm btn-secondary mt-16" href="${api.downloadUrl(s.file_id)}" download="${s.stem_name}.mp3">Download</a>
-    </div>
-  `).join('');
+
+  grid.innerHTML = job.output_data.stems.map(s => {
+    const displayName = s.label || s.stem_name;
+    const ext = (mode === 'text' || mode === 'span') ? 'wav' : 'mp3';
+    return `
+      <div class="stem-card">
+        <div class="stem-name">${displayName}</div>
+        <audio controls src="${api.downloadUrl(s.file_id)}"></audio>
+        <a class="btn btn-sm btn-secondary mt-16" href="${api.downloadUrl(s.file_id)}" download="${displayName}.${ext}">Download</a>
+      </div>
+    `;
+  }).join('');
+}
+
+// ── Separation Modal (for library "Separate" button) ─────────────────
+function setupSepModal() {
+  // Engine radio toggle
+  document.querySelectorAll('input[name="sep-modal-engine"]').forEach(radio => {
+    radio.addEventListener('change', () => {
+      const isSam = radio.value === 'sam_audio';
+      document.getElementById('sep-modal-sam-options').classList.toggle('hidden', !isSam);
+    });
+  });
+
+  // Mode tabs
+  document.querySelectorAll('#sep-modal-mode-tabs .tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('#sep-modal-mode-tabs .tab').forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      const mode = tab.dataset.sepModalMode;
+      document.getElementById('sep-modal-text-group').classList.toggle('hidden', mode !== 'text');
+      document.getElementById('sep-modal-span-group').classList.toggle('hidden', mode !== 'span');
+    });
+  });
+
+  document.getElementById('sep-modal-cancel').addEventListener('click', () => {
+    document.getElementById('sep-modal').classList.add('hidden');
+  });
+
+  document.getElementById('sep-modal-start').addEventListener('click', async () => {
+    const fileId = parseInt(document.getElementById('sep-modal-file-id').value);
+    if (!fileId) return;
+
+    const sepParams = getSelectedSepParams('sep-modal-');
+
+    if (sepParams.engine === 'sam_audio' && sepParams.mode === 'text' && !sepParams.text_prompt) {
+      toast('Enter a text prompt describing what to extract', 'error');
+      return;
+    }
+
+    document.getElementById('sep-modal').classList.add('hidden');
+    toast('Starting separation...', 'info');
+    try {
+      const body = { file_id: fileId, ...sepParams };
+      const job = await api.post('/api/v1/separation/start', body);
+      toast('Separation job queued', 'success');
+      pollJob(job.id, displayStemResults);
+    } catch (err) { toast(err.message, 'error'); }
+  });
 }
 
 // ── Generation ───────────────────────────────────────────────────────
@@ -327,6 +454,7 @@ async function refreshLibrary() {
         <span class="file-meta">${formatSize(f.file_size)}${f.duration_seconds ? ` &middot; ${f.duration_seconds.toFixed(1)}s` : ''}</span>
         <audio controls src="${api.downloadUrl(f.id)}" style="height: 32px;"></audio>
         <button class="btn btn-sm btn-primary" onclick="separateFile(${f.id})">Separate</button>
+        <button class="btn btn-sm btn-secondary" onclick="transcribeFile(${f.id})">STT</button>
         <a class="btn btn-sm btn-secondary" href="${api.downloadUrl(f.id)}" download="${f.original_filename}">DL</a>
         <button class="btn btn-sm btn-danger" onclick="deleteFile(${f.id})">Del</button>
       </div>
@@ -334,14 +462,42 @@ async function refreshLibrary() {
   } catch (err) { toast(err.message, 'error'); }
 }
 
-window.separateFile = async (id) => {
-  toast('Starting separation...', 'info');
+window.separateFile = (id) => {
+  // Open the separation modal so user can choose engine/mode
+  document.getElementById('sep-modal-file-id').value = id;
+
+  // Reset modal state
+  document.querySelector('input[name="sep-modal-engine"][value="demucs"]').checked = true;
+  document.getElementById('sep-modal-sam-options').classList.add('hidden');
+  document.querySelectorAll('#sep-modal-mode-tabs .tab').forEach((t, i) => t.classList.toggle('active', i === 0));
+  document.getElementById('sep-modal-text-group').classList.add('hidden');
+  document.getElementById('sep-modal-span-group').classList.add('hidden');
+
+  document.getElementById('sep-modal').classList.remove('hidden');
+};
+
+window.transcribeFile = async (id) => {
+  toast('Starting transcription...', 'info');
   try {
-    const job = await api.post('/api/v1/separation/start', { file_id: id });
-    toast('Separation job queued', 'success');
-    pollJob(job.id, displayStemResults);
+    const job = await api.post('/api/v1/transcription/start', { file_id: id });
+    toast('Transcription job queued', 'success');
+    pollJob(job.id, (j) => {
+      if (j.output_data?.transcription) {
+        showTranscription(j.output_data);
+      }
+    });
   } catch (err) { toast(err.message, 'error'); }
 };
+
+function showTranscription(data) {
+  const modal = document.getElementById('transcription-modal');
+  const text = document.getElementById('transcription-text');
+  const lang = document.getElementById('transcription-lang');
+
+  text.textContent = data.transcription || '(No transcription returned)';
+  lang.textContent = data.detected_language ? `Detected language: ${data.detected_language}` : '';
+  modal.classList.remove('hidden');
+}
 
 window.deleteFile = async (id) => {
   if (!confirm('Delete this file?')) return;
@@ -366,21 +522,24 @@ async function refreshJobs() {
     }
 
     empty.classList.add('hidden');
-    list.innerHTML = jobs.map(j => `
-      <div class="job-item" data-job-id="${j.id}">
-        <span class="job-type ${j.job_type}">${j.job_type}</span>
-        <div class="job-info">
-          <div class="job-name">Job #${j.id}</div>
-          <div class="job-status">${j.status}${j.error_message ? ' – ' + j.error_message : ''}</div>
+    list.innerHTML = jobs.map(j => {
+      const engineLabel = j.input_data?.engine === 'sam_audio' ? ' (SAM Audio)' : '';
+      return `
+        <div class="job-item" data-job-id="${j.id}">
+          <span class="job-type ${j.job_type}">${j.job_type}${engineLabel}</span>
+          <div class="job-info">
+            <div class="job-name">Job #${j.id}</div>
+            <div class="job-status">${j.status}${j.error_message ? ' – ' + j.error_message : ''}</div>
+          </div>
+          <div class="progress-bar">
+            <div class="fill ${j.status}" style="width: ${j.progress_percent}%"></div>
+          </div>
+          <span class="text-dim text-sm">${j.progress_percent}%</span>
+          ${j.status === 'pending' || j.status === 'processing' ?
+            `<button class="btn btn-sm btn-danger" onclick="cancelJob(${j.id})">Cancel</button>` : ''}
         </div>
-        <div class="progress-bar">
-          <div class="fill ${j.status}" style="width: ${j.progress_percent}%"></div>
-        </div>
-        <span class="text-dim text-sm">${j.progress_percent}%</span>
-        ${j.status === 'pending' || j.status === 'processing' ?
-          `<button class="btn btn-sm btn-danger" onclick="cancelJob(${j.id})">Cancel</button>` : ''}
-      </div>
-    `).join('');
+      `;
+    }).join('');
   } catch (err) { toast(err.message, 'error'); }
 }
 

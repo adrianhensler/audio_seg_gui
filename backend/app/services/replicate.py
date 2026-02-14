@@ -176,3 +176,14 @@ class ReplicateService:
             "cfg_scale": kwargs.get("cfg_scale", 7),
         }
         return await self.run_prediction(settings.STABLE_AUDIO_VERSION, input_data)
+
+    async def transcribe(self, file_url: str, **kwargs) -> dict:
+        """Transcribe audio using OpenAI Whisper."""
+        input_data = {
+            "audio": file_url,
+            "transcription": kwargs.get("format", "plain text"),
+        }
+        language = kwargs.get("language")
+        if language:
+            input_data["language"] = language
+        return await self.run_prediction(settings.WHISPER_VERSION, input_data)

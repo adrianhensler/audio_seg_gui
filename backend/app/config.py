@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     DEMUCS_VERSION: str = "25a173108cff36ef9f80f854c162d01df9e6528be175794b81158fa03836d953"
     STABLE_AUDIO_VERSION: str = "9aff84a639f96d0f7e6081cdea002d15133d0043727f849c40abdd166b7c75a8"
     TTS_MODEL: str = "minimax/speech-02-turbo"
+    WHISPER_VERSION: str = "3c08daf437fe359eb158a5123c395673f0a113dd8b4bd01ddce5936850e2a981"
+
+    # Modal SAM Audio (base workspace URL prefix, e.g. "https://adrianhensler")
+    MODAL_SAM_AUDIO_URL: str = ""
 
     # File Storage
     STORAGE_PATH: str = str(Path(__file__).resolve().parent.parent.parent / "storage")

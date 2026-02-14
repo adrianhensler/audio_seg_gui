@@ -11,6 +11,7 @@ services:
       - CELERY_RESULT_BACKEND=redis://audio-seg-redis:6379/0
       - SECRET_KEY=${SECRET_KEY}
       - REPLICATE_API_TOKEN=${REPLICATE_API_TOKEN}
+      - MODAL_SAM_AUDIO_URL=${MODAL_SAM_AUDIO_URL}
       - STORAGE_PATH=/storage
       - DEBUG=false
     volumes:
@@ -38,6 +39,7 @@ services:
       - CELERY_RESULT_BACKEND=redis://audio-seg-redis:6379/0
       - SECRET_KEY=${SECRET_KEY}
       - REPLICATE_API_TOKEN=${REPLICATE_API_TOKEN}
+      - MODAL_SAM_AUDIO_URL=${MODAL_SAM_AUDIO_URL}
       - STORAGE_PATH=/storage
     volumes:
       - audio-seg-storage:/storage
