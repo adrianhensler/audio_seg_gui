@@ -213,40 +213,43 @@ class SAMAudioInference:
             end = min(offset + chunk_samples, total_samples)
             chunk_waveform = waveform[:, offset:end]
 
-            # Save chunk to temp WAV
+            # For anchor-based separation, check if any anchors overlap this chunk
+            if anchors is not None:
+                chunk_start_sec = offset / self.sample_rate
+                chunk_end_sec = end / self.sample_rate
+                adjusted_anchors = []
+                for anchor_group in anchors:
+                    adjusted_group = []
+                    for sign, a_start, a_end in anchor_group:
+                        rel_start = max(0.0, a_start - chunk_start_sec)
+                        rel_end = min(chunk_end_sec - chunk_start_sec, a_end - chunk_start_sec)
+                        if rel_end > rel_start:
+                            adjusted_group.append([sign, rel_start, rel_end])
+                    if adjusted_group:
+                        adjusted_anchors.append(adjusted_group)
+
+                if not adjusted_anchors:
+                    # No anchors overlap this chunk — pass through as
+                    # silent target + original audio as residual
+                    target_chunks.append(torch.zeros_like(chunk_waveform))
+                    residual_chunks.append(chunk_waveform)
+                    if end >= total_samples:
+                        break
+                    offset += step_samples
+                    continue
+
+            # Save chunk to temp WAV for the processor
             chunk_tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
             torchaudio.save(chunk_tmp.name, chunk_waveform, self.sample_rate)
             chunk_tmp.close()
 
             try:
                 if anchors is not None:
-                    # Adjust anchor times relative to chunk offset
-                    chunk_start_sec = offset / self.sample_rate
-                    chunk_end_sec = end / self.sample_rate
-                    adjusted_anchors = []
-                    for anchor_group in anchors:
-                        adjusted_group = []
-                        for sign, a_start, a_end in anchor_group:
-                            # Clip anchor to chunk bounds
-                            rel_start = max(0.0, a_start - chunk_start_sec)
-                            rel_end = min(chunk_end_sec - chunk_start_sec, a_end - chunk_start_sec)
-                            if rel_end > rel_start:
-                                adjusted_group.append([sign, rel_start, rel_end])
-                        if adjusted_group:
-                            adjusted_anchors.append(adjusted_group)
-
-                    if not adjusted_anchors:
-                        # No anchors overlap this chunk — use text-only
-                        batch = self.processor(
-                            audios=[chunk_tmp.name],
-                            descriptions=[description],
-                        ).to(self.device)
-                    else:
-                        batch = self.processor(
-                            audios=[chunk_tmp.name],
-                            descriptions=[description],
-                            anchors=adjusted_anchors,
-                        ).to(self.device)
+                    batch = self.processor(
+                        audios=[chunk_tmp.name],
+                        descriptions=[description],
+                        anchors=adjusted_anchors,
+                    ).to(self.device)
                 else:
                     batch = self.processor(
                         audios=[chunk_tmp.name],
