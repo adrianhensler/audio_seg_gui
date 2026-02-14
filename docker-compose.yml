@@ -1,0 +1,88 @@
+services:
+  # ── Backend API ───────────────────────────────────────
+  backend:
+    build: ./backend
+    container_name: audio-seg-backend
+    restart: unless-stopped
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://audio_seg:changeme@audio-seg-postgres:5432/audio_seg
+      - REDIS_URL=redis://audio-seg-redis:6379/0
+      - CELERY_BROKER_URL=redis://audio-seg-redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://audio-seg-redis:6379/0
+      - SECRET_KEY=${SECRET_KEY}
+      - REPLICATE_API_TOKEN=${REPLICATE_API_TOKEN}
+      - STORAGE_PATH=/storage
+      - DEBUG=false
+    volumes:
+      - ./frontend:/frontend:ro
+      - audio-seg-storage:/storage
+    networks:
+      - audio-seg-internal
+      - test-hensler-network
+    expose:
+      - "8000"
+    depends_on:
+      - postgres
+      - redis
+
+  # ── Celery Worker ─────────────────────────────────────
+  celery-worker:
+    build: ./backend
+    container_name: audio-seg-celery
+    restart: unless-stopped
+    command: celery -A app.tasks.celery_app worker --loglevel=info
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://audio_seg:changeme@audio-seg-postgres:5432/audio_seg
+      - REDIS_URL=redis://audio-seg-redis:6379/0
+      - CELERY_BROKER_URL=redis://audio-seg-redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://audio-seg-redis:6379/0
+      - SECRET_KEY=${SECRET_KEY}
+      - REPLICATE_API_TOKEN=${REPLICATE_API_TOKEN}
+      - STORAGE_PATH=/storage
+    volumes:
+      - audio-seg-storage:/storage
+    networks:
+      - audio-seg-internal
+    depends_on:
+      - postgres
+      - redis
+
+  # ── PostgreSQL ────────────────────────────────────────
+  postgres:
+    image: postgres:15
+    container_name: audio-seg-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: audio_seg
+      POSTGRES_USER: audio_seg
+      POSTGRES_PASSWORD: changeme
+    volumes:
+      - audio-seg-postgres-data:/var/lib/postgresql/data
+    networks:
+      - audio-seg-internal
+    expose:
+      - "5432"
+
+  # ── Redis ─────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: audio-seg-redis
+    restart: unless-stopped
+    volumes:
+      - audio-seg-redis-data:/data
+    networks:
+      - audio-seg-internal
+    expose:
+      - "6379"
+
+volumes:
+  audio-seg-postgres-data:
+  audio-seg-redis-data:
+  audio-seg-storage:
+
+networks:
+  audio-seg-internal:
+    driver: bridge
+  test-hensler-network:
+    name: testhenslerwork_test-hensler-network
+    external: true

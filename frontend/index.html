@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Audio Segmentation</title>
+  <link rel="stylesheet" href="/css/main.css?v=3">
+</head>
+<body>
+  <div class="app-container">
+
+    <!-- Header -->
+    <header class="header">
+      <h1>Audio Segmentation</h1>
+      <div class="user-info">
+        <span id="username-display" class="text-dim text-sm"></span>
+        <button class="btn btn-sm btn-secondary" id="logout-btn">Logout</button>
+      </div>
+    </header>
+
+    <!-- Sidebar -->
+    <nav class="sidebar">
+      <div class="nav-section">Process</div>
+      <div class="nav-item active" data-view="upload">&#x1f4c1; Upload &amp; Separate</div>
+      <div class="nav-item" data-view="generate">&#x1f3a4; Generate Audio</div>
+      <div class="nav-item" data-view="mix">&#x1f39b;&#xfe0f; Mix Audio</div>
+
+      <div class="nav-section">Manage</div>
+      <div class="nav-item" data-view="library">&#x1f4da; File Library</div>
+      <div class="nav-item" data-view="jobs">&#x23f3; Job Queue</div>
+      <div class="nav-item" data-view="sessions">&#x1f4cb; Sessions</div>
+    </nav>
+
+    <!-- Main content -->
+    <main class="main-content">
+
+      <!-- ── Upload & Separate View ──────────────────────────────── -->
+      <section id="view-upload">
+        <div class="card">
+          <h2>Upload Audio File</h2>
+          <div class="upload-zone" id="upload-zone">
+            <div class="icon">&#x1f3b5;</div>
+            <div class="label">Drop audio files here or click to browse</div>
+            <div class="hint">Supports MP3, WAV, FLAC, OGG, M4A (max 100MB)</div>
+          </div>
+          <input type="file" id="file-input" accept="audio/*" multiple class="hidden">
+        </div>
+
+        <div class="card hidden" id="uploaded-file-card">
+          <h2>Uploaded File</h2>
+          <div id="uploaded-file-info"></div>
+          <div class="mt-16 flex gap-8">
+            <button class="btn btn-primary" id="start-separation-btn">Separate Audio</button>
+          </div>
+        </div>
+
+        <div class="card hidden" id="separation-results-card">
+          <h2>Separated Stems</h2>
+          <div class="stems-grid" id="stems-grid"></div>
+        </div>
+      </section>
+
+      <!-- ── Generate Audio View ─────────────────────────────────── -->
+      <section id="view-generate" class="hidden">
+        <div class="tabs">
+          <div class="tab active" data-gen-tab="tts">Text to Speech</div>
+          <div class="tab" data-gen-tab="stable">Sound Generation</div>
+        </div>
+
+        <!-- TTS -->
+        <div class="card" id="gen-tts-panel">
+          <h2>Text to Speech</h2>
+          <div class="form-group">
+            <label for="tts-text">Text</label>
+            <textarea id="tts-text" rows="3" placeholder="Enter text to synthesize..."></textarea>
+          </div>
+          <div class="flex gap-16">
+            <div class="form-group" style="flex:1">
+              <label for="tts-voice">Voice</label>
+              <select id="tts-voice">
+                <option value="Deep_Voice_Man">Deep Voice (Male)</option>
+                <option value="Wise_Woman">Wise Woman</option>
+                <option value="Young_Woman">Young Woman</option>
+                <option value="Confident_Man">Confident Man</option>
+              </select>
+            </div>
+            <div class="form-group" style="flex:1">
+              <label for="tts-speed">Speed</label>
+              <input type="number" id="tts-speed" value="1.0" min="0.5" max="2.0" step="0.1">
+            </div>
+          </div>
+          <button class="btn btn-primary" id="gen-tts-btn">Generate Speech</button>
+        </div>
+
+        <!-- Stable Audio -->
+        <div class="card hidden" id="gen-stable-panel">
+          <h2>Sound Generation</h2>
+          <div class="form-group">
+            <label for="stable-prompt">Prompt</label>
+            <textarea id="stable-prompt" rows="3" placeholder="Describe the sound you want (e.g., 'dogs barking in a park')..."></textarea>
+          </div>
+          <div class="flex gap-16">
+            <div class="form-group" style="flex:1">
+              <label for="stable-duration">Duration (seconds)</label>
+              <input type="number" id="stable-duration" value="10" min="1" max="30">
+            </div>
+            <div class="form-group" style="flex:1">
+              <label for="stable-steps">Steps</label>
+              <input type="number" id="stable-steps" value="100" min="10" max="200">
+            </div>
+          </div>
+          <button class="btn btn-primary" id="gen-stable-btn">Generate Audio</button>
+        </div>
+      </section>
+
+      <!-- ── Mix Audio View ──────────────────────────────────────── -->
+      <section id="view-mix" class="hidden">
+        <div class="card">
+          <h2>Mix Audio Files</h2>
+          <p class="text-dim text-sm" style="margin-bottom: 16px;">Select files from your library and adjust volume levels.</p>
+
+          <div id="mixer-tracks"></div>
+
+          <div class="flex gap-8 mt-16">
+            <button class="btn btn-secondary" id="add-track-btn">+ Add Track</button>
+            <div class="form-group" style="margin-bottom:0; width: 160px;">
+              <label for="mix-duration">Duration (sec)</label>
+              <input type="number" id="mix-duration" value="15" min="1" max="60">
+            </div>
+            <button class="btn btn-primary" id="start-mix-btn">Mix & Create</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── File Library View ───────────────────────────────────── -->
+      <section id="view-library" class="hidden">
+        <div class="card">
+          <div class="flex" style="justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <h2 style="margin-bottom:0">File Library</h2>
+            <div class="flex gap-8">
+              <select id="library-filter" style="width: auto;">
+                <option value="">All Types</option>
+                <option value="upload">Uploads</option>
+                <option value="generated">Generated</option>
+                <option value="mixed">Mixed</option>
+                <option value="stem">Stems</option>
+              </select>
+              <input type="text" id="library-search" placeholder="Search files..." style="width: 200px;">
+            </div>
+          </div>
+          <div class="file-list" id="file-list"></div>
+          <div class="empty-state hidden" id="library-empty">No files yet. Upload or generate some audio.</div>
+        </div>
+      </section>
+
+      <!-- ── Job Queue View ──────────────────────────────────────── -->
+      <section id="view-jobs" class="hidden">
+        <div class="card">
+          <h2>Job Queue</h2>
+          <div id="job-list"></div>
+          <div class="empty-state hidden" id="jobs-empty">No jobs yet.</div>
+        </div>
+      </section>
+
+      <!-- ── Sessions View ───────────────────────────────────────── -->
+      <section id="view-sessions" class="hidden">
+        <div class="card">
+          <div class="flex" style="justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <h2 style="margin-bottom:0">Sessions</h2>
+            <button class="btn btn-primary btn-sm" id="new-session-btn">+ New Session</button>
+          </div>
+          <div id="session-list"></div>
+          <div class="empty-state hidden" id="sessions-empty">No sessions yet.</div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Toast container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- File picker modal -->
+  <div class="modal-backdrop hidden" id="file-picker-modal">
+    <div class="modal">
+      <h3>Select Audio File</h3>
+      <div class="file-list" id="file-picker-list"></div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="file-picker-cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Session modal -->
+  <div class="modal-backdrop hidden" id="session-modal">
+    <div class="modal">
+      <h3>New Session</h3>
+      <div class="form-group">
+        <label for="session-name">Name</label>
+        <input type="text" id="session-name" placeholder="Session name">
+      </div>
+      <div class="form-group">
+        <label for="session-desc">Description</label>
+        <textarea id="session-desc" placeholder="Optional description"></textarea>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="session-modal-cancel">Cancel</button>
+        <button class="btn btn-primary" id="session-modal-save">Create</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/api.js?v=3"></script>
+  <script src="/js/app.js?v=3"></script>
+</body>
+</html>
