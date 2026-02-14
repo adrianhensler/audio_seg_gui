@@ -54,6 +54,8 @@ async def websocket_jobs(websocket: WebSocket, token: str = Query(...)):
         connections[user_id] = set()
     connections[user_id].add(websocket)
 
+    sent_terminal: set[int] = set()  # job IDs already sent as completed/failed
+
     try:
         # Poll jobs for updates and push to client
         while True:
@@ -73,6 +75,12 @@ async def websocket_jobs(websocket: WebSocket, token: str = Query(...)):
                 active_jobs = result.scalars().all()
 
                 for job in active_jobs:
+                    # Only send terminal states once to avoid toast spam
+                    if job.status in ("completed", "failed"):
+                        if job.id in sent_terminal:
+                            continue
+                        sent_terminal.add(job.id)
+
                     await websocket.send_json({
                         "type": "job_update",
                         "job_id": job.id,
