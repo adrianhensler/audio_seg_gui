@@ -11,7 +11,6 @@ from datetime import datetime
 from app.tasks.celery_app import celery_app
 from app.config import get_settings
 from app.services.sam_audio import SAMAudioService
-from app.services.replicate import ReplicateService
 from app.services.file_storage import get_stem_path
 
 logger = logging.getLogger(__name__)
@@ -95,10 +94,16 @@ def sam_audio_separate(self, job_id: int, user_id: int, file_path: str,
         _update_job(job_id, status="processing", started_at=datetime.utcnow(),
                     progress_percent=10)
 
-        # Upload file to Replicate (reuse existing upload mechanism for URL)
-        replicate = ReplicateService()
+        # Encode audio as base64 data URI (avoids Replicate auth issues)
+        import base64
+        from pathlib import Path
         _update_job(job_id, progress_percent=20)
-        file_url = _run_async(replicate.upload_file(file_path))
+        audio_path = Path(file_path)
+        suffix = audio_path.suffix.lstrip(".") or "wav"
+        mime = f"audio/{suffix}"
+        with open(audio_path, "rb") as f:
+            b64 = base64.b64encode(f.read()).decode()
+        file_url = f"data:{mime};base64,{b64}"
 
         # Call Modal SAM Audio endpoint
         sam = SAMAudioService()

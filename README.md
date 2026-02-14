@@ -2,7 +2,7 @@
 
 A full-stack web application for AI-powered audio separation, generation, mixing, and transcription. Built with FastAPI, Celery, PostgreSQL, Redis, and vanilla JavaScript.
 
-![Audio Segmentation GUI Screenshot](Screenshot%202026-02-14%20095933.png)
+![Audio Segmentation GUI Screenshot](screenshot.png)
 
 ## Features
 
@@ -136,7 +136,7 @@ A full-stack web application for AI-powered audio separation, generation, mixing
 
 ### Modal SAM Audio Setup (Optional)
 
-SAM Audio runs on Modal's serverless GPU infrastructure (T4, scales to $0 when idle).
+SAM Audio runs on Modal's serverless GPU infrastructure (A100-40GB, scales to $0 when idle).
 
 1. **Install Modal CLI**
    ```bash
@@ -314,7 +314,7 @@ audio_seg_gui/
 
 ## Cost Optimization
 
-- **SAM Audio on Modal** — Free $30/month credit, T4 at $0.59/hr, scales to $0 when idle
+- **SAM Audio on Modal** — Free $30/month credit, A100-40GB at $2.78/hr, scales to $0 when idle
 - **Replicate** — Pay per prediction (~$0.004-0.02 each depending on model)
 - **PostgreSQL/Redis** — Self-hosted via Docker (no cost beyond VPS)
 
