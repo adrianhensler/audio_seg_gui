@@ -2,6 +2,9 @@
 
 import asyncio
 import logging
+import os
+import subprocess
+import tempfile
 from datetime import datetime
 
 import httpx
@@ -109,15 +112,28 @@ def generate_stable_audio(self, job_id: int, user_id: int, params: dict):
         file_path = get_generated_path(user_id, "stable_audio", "wav")
         resp = httpx.get(output_url, timeout=120.0)
         resp.raise_for_status()
-        with open(file_path, "wb") as f:
-            f.write(resp.content)
 
+        # Stable Audio outputs a fixed-length file (~47s); trim to requested duration
+        requested_duration = params.get("seconds_total", 10)
+        raw_tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+        try:
+            raw_tmp.write(resp.content)
+            raw_tmp.close()
+            subprocess.run(
+                ["ffmpeg", "-y", "-i", raw_tmp.name, "-t", str(requested_duration),
+                 "-c", "copy", file_path],
+                capture_output=True, check=True,
+            )
+        finally:
+            os.unlink(raw_tmp.name)
+
+        trimmed_size = os.path.getsize(file_path)
         file_id = _create_audio_file(
             user_id=user_id,
             filename=file_path.split("/")[-1],
             original_filename=f"audio_{params['prompt'][:30]}.wav",
             file_path=file_path,
-            file_size=len(resp.content),
+            file_size=trimmed_size,
             file_type="generated",
             metadata_json={"generation_type": "stable_audio", "params": params},
         )
