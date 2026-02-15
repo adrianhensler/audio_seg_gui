@@ -392,8 +392,11 @@ function setupSepModal() {
       const job = await api.post('/api/v1/separation/start', body);
       toast('Separation job queued', 'success');
       setButtonLoading(btn, false);
-      createInlineProgress('uploaded-file-card', job.id, 'separation', sepParams.engine);
-      pollJob(job.id, displayStemResults, {
+      createInlineProgress('view-library', job.id, 'separation', sepParams.engine);
+      pollJob(job.id, (j) => {
+        displayStemResults(j);
+        refreshLibrary();
+      }, {
         onProgress: (j) => updateInlineProgress(j.id, j.progress_percent, 'separation', sepParams.engine, j.status),
       });
     } catch (err) {
