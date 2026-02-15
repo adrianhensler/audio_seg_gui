@@ -96,15 +96,64 @@ async def download_file(
     range_header = request.headers.get("range")
 
     if range_header:
-        # Parse range header (format: "bytes=start-end")
-        range_match = range_header.replace("bytes=", "").split("-")
-        start = int(range_match[0]) if range_match[0] else 0
-        end = int(range_match[1]) if len(range_match) > 1 and range_match[1] else file_size - 1
+        # Parse range header per RFC 7233
+        # Supports: bytes=start-end, bytes=start-, bytes=-suffix
+        # Does NOT support multi-range (bytes=0-100,200-300) - falls back to full file
+        try:
+            if not range_header.startswith("bytes="):
+                raise ValueError("Invalid range unit")
 
-        # Ensure end doesn't exceed file size
-        end = min(end, file_size - 1)
-        chunk_size = end - start + 1
+            range_spec = range_header[6:]  # Remove "bytes="
 
+            # Reject multi-range requests (not commonly used for audio)
+            if "," in range_spec:
+                # Fall back to full file for multi-range requests
+                range_header = None
+            else:
+                parts = range_spec.split("-", 1)
+
+                if parts[0] and parts[1]:
+                    # bytes=start-end
+                    start = int(parts[0])
+                    end = int(parts[1])
+                elif parts[0] and not parts[1]:
+                    # bytes=start- (from start to end of file)
+                    start = int(parts[0])
+                    end = file_size - 1
+                elif not parts[0] and parts[1]:
+                    # bytes=-suffix (last N bytes)
+                    suffix_length = int(parts[1])
+                    start = max(0, file_size - suffix_length)
+                    end = file_size - 1
+                else:
+                    raise ValueError("Invalid range format")
+
+                # Validate range bounds per RFC 7233
+                if start < 0 or end < 0:
+                    raise ValueError("Negative range values")
+                if start >= file_size:
+                    # Range not satisfiable
+                    raise HTTPException(
+                        status_code=416,
+                        headers={
+                            "Content-Range": f"bytes */{file_size}",
+                        },
+                    )
+
+                # Clamp end to file size
+                end = min(end, file_size - 1)
+
+                # Ensure valid range
+                if start > end:
+                    raise ValueError("Invalid range: start > end")
+
+                chunk_size = end - start + 1
+        except (ValueError, IndexError) as e:
+            # Invalid range header - ignore and return full file
+            range_header = None
+
+    # If we have a valid range, stream it
+    if range_header:
         # Stream the requested range
         def iter_file_range():
             with open(file_path, "rb") as f:
