@@ -12,6 +12,7 @@ A full-stack web application for AI-powered audio separation, generation, mixing
   - **Stems** — Fixed 4-stem separation (like Demucs, higher quality)
   - **Text prompting** — Describe what to extract (e.g., "acoustic guitar", "dog barking")
   - **Span prompting** — Mark a time range as reference, extract that sound throughout
+  - Automatic chunking for long audio files (>45s) with crossfade to avoid OOM
 
 ### Audio Generation
 - **Text-to-Speech** — MiniMax TTS on Replicate with voice/emotion control
@@ -36,6 +37,9 @@ A full-stack web application for AI-powered audio separation, generation, mixing
 ### Job Queue & Monitoring
 - Background processing with Celery
 - Real-time job progress via WebSocket
+- Inline progress cards with status messages in the current view
+- Button loading states with spinner while jobs are running
+- Cold start awareness for SAM Audio (pulsing progress bar)
 - Job history with cancel/retry
 - Session management for organizing projects
 
@@ -136,7 +140,7 @@ A full-stack web application for AI-powered audio separation, generation, mixing
 
 ### Modal SAM Audio Setup (Optional)
 
-SAM Audio runs on Modal's serverless GPU infrastructure (A100-40GB, scales to $0 when idle).
+SAM Audio runs on Modal's serverless GPU infrastructure (A100-80GB, scales to $0 when idle).
 
 1. **Install Modal CLI**
    ```bash
@@ -314,7 +318,7 @@ audio_seg_gui/
 
 ## Cost Optimization
 
-- **SAM Audio on Modal** — Free $30/month credit, A100-40GB at $2.78/hr, scales to $0 when idle
+- **SAM Audio on Modal** — Free $30/month credit, A100-80GB at ~$3.00/hr, scales to $0 when idle
 - **Replicate** — Pay per prediction (~$0.004-0.02 each depending on model)
 - **PostgreSQL/Redis** — Self-hosted via Docker (no cost beyond VPS)
 
