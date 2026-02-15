@@ -386,6 +386,71 @@ textarea { resize: vertical; min-height: 80px; }
 .auth-card .btn { width: 100%; justify-content: center; padding: 10px; }
 .auth-card .alt-link { text-align: center; margin-top: 16px; font-size: 14px; }
 
+/* ── Button Loading State ─────────────────────────────────────────── */
+.btn.loading {
+  position: relative;
+  pointer-events: none;
+  opacity: 0.7;
+  padding-right: 36px;
+}
+
+.btn.loading::after {
+  content: '';
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  top: 50%;
+  right: 12px;
+  margin-top: -7px;
+  border: 2px solid transparent;
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ── Inline Job Progress ─────────────────────────────────────────── */
+.job-progress-inline {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.job-progress-inline .progress-bar {
+  width: 140px;
+  height: 8px;
+}
+
+.job-progress-inline .progress-message {
+  flex: 1;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.job-progress-inline .progress-percent {
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 36px;
+  text-align: right;
+}
+
+.job-progress-inline.cold-start .progress-bar .fill {
+  animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
 /* ── Utility ──────────────────────────────────────────────────────── */
 .hidden { display: none !important; }
 .flex { display: flex; }

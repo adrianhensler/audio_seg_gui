@@ -11,6 +11,118 @@ let mixerTracks = [];
 let ws = null;
 let samAudioAvailable = false;
 
+// ── Status Message Map ───────────────────────────────────────────────
+const JOB_STATUS_MESSAGES = {
+  separation: {
+    demucs: {
+      0: 'Queued...', 10: 'Starting separation...', 20: 'Uploading audio...',
+      30: 'Running Demucs model...', 70: 'Downloading separated stems...', 100: 'Separation complete!',
+    },
+    sam_audio: {
+      0: 'Queued...', 10: 'Starting SAM Audio separation...', 20: 'Encoding audio...',
+      30: 'Waiting for SAM Audio model (cold start may take a few minutes)...',
+      70: 'Saving separated audio...', 100: 'Separation complete!',
+    },
+  },
+  tts: {
+    _default: {
+      0: 'Queued...', 10: 'Starting speech generation...', 30: 'Generating speech...',
+      70: 'Downloading generated audio...', 100: 'Speech generated!',
+    },
+  },
+  stable_audio: {
+    _default: {
+      0: 'Queued...', 10: 'Starting audio generation...', 30: 'Generating audio...',
+      70: 'Downloading generated audio...', 100: 'Audio generated!',
+    },
+  },
+  mixing: {
+    _default: {
+      0: 'Queued...', 10: 'Starting mix...', 30: 'Resolving audio files...',
+      80: 'Mixing audio tracks...', 100: 'Mix complete!',
+    },
+  },
+  transcription: {
+    _default: {
+      0: 'Queued...', 10: 'Starting transcription...', 20: 'Uploading audio...',
+      40: 'Running Whisper model...', 80: 'Processing results...', 100: 'Transcription complete!',
+    },
+  },
+};
+
+function getStatusMessage(jobType, engine, progressPercent, status) {
+  if (status === 'failed') return 'Failed';
+  if (status === 'pending') return 'Queued...';
+  const typeMap = JOB_STATUS_MESSAGES[jobType];
+  if (!typeMap) return `${progressPercent}%`;
+  const engineMap = typeMap[engine] || typeMap._default;
+  if (!engineMap) return `${progressPercent}%`;
+  const milestones = Object.keys(engineMap).map(Number).sort((a, b) => a - b);
+  let msg = engineMap[milestones[0]];
+  for (const m of milestones) {
+    if (m <= progressPercent) msg = engineMap[m];
+    else break;
+  }
+  return msg;
+}
+
+function setButtonLoading(btn, loading) {
+  if (!btn) return;
+  if (loading) {
+    btn.dataset.originalText = btn.textContent;
+    btn.classList.add('loading');
+    btn.disabled = true;
+  } else {
+    btn.classList.remove('loading');
+    btn.disabled = false;
+    if (btn.dataset.originalText) btn.textContent = btn.dataset.originalText;
+  }
+}
+
+function createInlineProgress(containerId, jobId, jobType, engine) {
+  const container = document.getElementById(containerId);
+  if (!container) return null;
+  const existing = container.querySelector('.job-progress-inline');
+  if (existing) existing.remove();
+  const el = document.createElement('div');
+  el.className = 'job-progress-inline';
+  el.id = `inline-progress-${jobId}`;
+  el.dataset.jobType = jobType;
+  el.dataset.engine = engine || '_default';
+  el.innerHTML = `
+    <div class="progress-bar"><div class="fill" style="width: 0%"></div></div>
+    <span class="progress-message">Queued...</span>
+    <span class="progress-percent">0%</span>
+  `;
+  container.appendChild(el);
+  return el;
+}
+
+function updateInlineProgress(jobId, progressPercent, jobType, engine, status) {
+  const el = document.getElementById(`inline-progress-${jobId}`);
+  if (!el) return;
+  const fill = el.querySelector('.fill');
+  const pctEl = el.querySelector('.progress-percent');
+  const msgEl = el.querySelector('.progress-message');
+  const resolvedEngine = engine || el.dataset.engine || '_default';
+  const resolvedType = jobType || el.dataset.jobType;
+  if (fill) {
+    fill.style.width = `${progressPercent}%`;
+    fill.className = `fill ${status}`;
+  }
+  if (pctEl) pctEl.textContent = `${progressPercent}%`;
+  if (msgEl) msgEl.textContent = getStatusMessage(resolvedType, resolvedEngine, progressPercent, status);
+  // Cold start pulsing for SAM Audio waiting on model
+  if (resolvedEngine === 'sam_audio' && progressPercent >= 30 && progressPercent < 70 && status === 'processing') {
+    el.classList.add('cold-start');
+  } else {
+    el.classList.remove('cold-start');
+  }
+  if (status === 'completed' || status === 'failed') {
+    setTimeout(() => el.remove(), 3000);
+  }
+}
+
 // ── Init ─────────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', async () => {
   if (!api.getToken()) {
@@ -194,13 +306,22 @@ async function startSeparation() {
     return;
   }
 
-  toast('Starting separation...', 'info');
+  const btn = document.getElementById('start-separation-btn');
+  setButtonLoading(btn, true);
   try {
     const body = { file_id: lastUploadedFileId, ...sepParams };
     const job = await api.post('/api/v1/separation/start', body);
     toast('Separation job queued', 'success');
-    pollJob(job.id, displayStemResults);
+    createInlineProgress('uploaded-file-card', job.id, 'separation', sepParams.engine);
+    pollJob(job.id, (j) => {
+      setButtonLoading(btn, false);
+      displayStemResults(j);
+    }, {
+      onProgress: (j) => updateInlineProgress(j.id, j.progress_percent, 'separation', sepParams.engine, j.status),
+      onError: () => setButtonLoading(btn, false),
+    });
   } catch (err) {
+    setButtonLoading(btn, false);
     toast(err.message, 'error');
   }
 }
@@ -263,14 +384,25 @@ function setupSepModal() {
       return;
     }
 
+    const btn = document.getElementById('sep-modal-start');
+    setButtonLoading(btn, true);
     document.getElementById('sep-modal').classList.add('hidden');
-    toast('Starting separation...', 'info');
     try {
       const body = { file_id: fileId, ...sepParams };
       const job = await api.post('/api/v1/separation/start', body);
       toast('Separation job queued', 'success');
-      pollJob(job.id, displayStemResults);
-    } catch (err) { toast(err.message, 'error'); }
+      setButtonLoading(btn, false);
+      createInlineProgress('view-library', job.id, 'separation', sepParams.engine);
+      pollJob(job.id, (j) => {
+        displayStemResults(j);
+        refreshLibrary();
+      }, {
+        onProgress: (j) => updateInlineProgress(j.id, j.progress_percent, 'separation', sepParams.engine, j.status),
+      });
+    } catch (err) {
+      setButtonLoading(btn, false);
+      toast(err.message, 'error');
+    }
   });
 }
 
@@ -291,7 +423,8 @@ function setupGeneration() {
     const text = document.getElementById('tts-text').value.trim();
     if (!text) { toast('Enter some text', 'error'); return; }
 
-    toast('Generating speech...', 'info');
+    const btn = document.getElementById('gen-tts-btn');
+    setButtonLoading(btn, true);
     try {
       const job = await api.post('/api/v1/generation/tts', {
         text,
@@ -299,20 +432,29 @@ function setupGeneration() {
         speed: parseFloat(document.getElementById('tts-speed').value) || 1.0,
       });
       toast('TTS job queued', 'success');
+      createInlineProgress('gen-tts-panel', job.id, 'tts', null);
       pollJob(job.id, (j) => {
+        setButtonLoading(btn, false);
         if (j.output_data?.file_id) {
           toast('Speech generated!', 'success');
           refreshLibrary();
         }
+      }, {
+        onProgress: (j) => updateInlineProgress(j.id, j.progress_percent, 'tts', null, j.status),
+        onError: () => setButtonLoading(btn, false),
       });
-    } catch (err) { toast(err.message, 'error'); }
+    } catch (err) {
+      setButtonLoading(btn, false);
+      toast(err.message, 'error');
+    }
   });
 
   document.getElementById('gen-stable-btn').addEventListener('click', async () => {
     const prompt = document.getElementById('stable-prompt').value.trim();
     if (!prompt) { toast('Enter a prompt', 'error'); return; }
 
-    toast('Generating audio...', 'info');
+    const btn = document.getElementById('gen-stable-btn');
+    setButtonLoading(btn, true);
     try {
       const job = await api.post('/api/v1/generation/stable-audio', {
         prompt,
@@ -320,13 +462,21 @@ function setupGeneration() {
         steps: parseInt(document.getElementById('stable-steps').value) || 100,
       });
       toast('Audio generation job queued', 'success');
+      createInlineProgress('gen-stable-panel', job.id, 'stable_audio', null);
       pollJob(job.id, (j) => {
+        setButtonLoading(btn, false);
         if (j.output_data?.file_id) {
           toast('Audio generated!', 'success');
           refreshLibrary();
         }
+      }, {
+        onProgress: (j) => updateInlineProgress(j.id, j.progress_percent, 'stable_audio', null, j.status),
+        onError: () => setButtonLoading(btn, false),
       });
-    } catch (err) { toast(err.message, 'error'); }
+    } catch (err) {
+      setButtonLoading(btn, false);
+      toast(err.message, 'error');
+    }
   });
 }
 
@@ -381,19 +531,29 @@ async function startMix() {
   const validTracks = mixerTracks.filter(t => t.fileId);
   if (validTracks.length < 2) { toast('Add at least 2 tracks', 'error'); return; }
 
-  toast('Starting mix...', 'info');
+  const btn = document.getElementById('start-mix-btn');
+  setButtonLoading(btn, true);
   try {
     const job = await api.post('/api/v1/mixing/start', {
       files: validTracks.map(t => ({ file_id: t.fileId, volume: t.volume })),
       output_duration: parseInt(document.getElementById('mix-duration').value) || 15,
     });
     toast('Mix job queued', 'success');
+    createInlineProgress('view-mix', job.id, 'mixing', null);
     pollJob(job.id, (j) => {
+      setButtonLoading(btn, false);
       if (j.output_data?.file_id) {
         toast('Mix complete! Check Library.', 'success');
+        refreshLibrary();
       }
+    }, {
+      onProgress: (j) => updateInlineProgress(j.id, j.progress_percent, 'mixing', null, j.status),
+      onError: () => setButtonLoading(btn, false),
     });
-  } catch (err) { toast(err.message, 'error'); }
+  } catch (err) {
+    setButtonLoading(btn, false);
+    toast(err.message, 'error');
+  }
 }
 
 // ── File Picker Modal ────────────────────────────────────────────────
@@ -483,10 +643,13 @@ window.transcribeFile = async (id) => {
   try {
     const job = await api.post('/api/v1/transcription/start', { file_id: id });
     toast('Transcription job queued', 'success');
+    createInlineProgress('view-library', job.id, 'transcription', null);
     pollJob(job.id, (j) => {
       if (j.output_data?.transcription) {
         showTranscription(j.output_data);
       }
+    }, {
+      onProgress: (j) => updateInlineProgress(j.id, j.progress_percent, 'transcription', null, j.status),
     });
   } catch (err) { toast(err.message, 'error'); }
 };
@@ -536,7 +699,7 @@ async function refreshJobs() {
           <div class="progress-bar">
             <div class="fill ${j.status}" style="width: ${j.progress_percent}%"></div>
           </div>
-          <span class="text-dim text-sm">${j.progress_percent}%</span>
+          <span class="text-dim text-sm">${getStatusMessage(j.job_type, j.input_data?.engine, j.progress_percent, j.status)}</span>
           ${j.status === 'pending' || j.status === 'processing' ?
             `<button class="btn btn-sm btn-danger" onclick="cancelJob(${j.id})">Cancel</button>` : ''}
           ${j.status === 'completed' && j.output_data?.transcription ?
@@ -635,6 +798,7 @@ function setupWebSocket() {
     const data = JSON.parse(event.data);
     if (data.type === 'job_update') {
       updateJobInUI(data);
+      updateInlineProgress(data.job_id, data.progress_percent, data.job_type, null, data.status);
       if (data.status === 'completed') {
         toast(`Job #${data.job_id} completed!`, 'success');
         refreshJobs();
@@ -664,7 +828,9 @@ function updateJobInUI(data) {
 }
 
 // ── Job Polling (fallback for no-WebSocket) ──────────────────────────
-function pollJob(jobId, onComplete, interval = 3000) {
+function pollJob(jobId, onComplete, options = {}) {
+  if (typeof options === 'number') options = { interval: options };
+  const { interval = 3000, onProgress = null, onError = null } = options;
   const timer = setInterval(async () => {
     try {
       const job = await api.get(`/api/v1/jobs/${jobId}`);
@@ -673,6 +839,7 @@ function pollJob(jobId, onComplete, interval = 3000) {
         status: job.status,
         progress_percent: job.progress_percent,
       });
+      if (onProgress) onProgress(job);
 
       if (job.status === 'completed') {
         clearInterval(timer);
@@ -680,11 +847,13 @@ function pollJob(jobId, onComplete, interval = 3000) {
         refreshJobs();
       } else if (job.status === 'failed') {
         clearInterval(timer);
+        if (onError) onError(job);
         toast(`Job #${jobId} failed: ${job.error_message || 'Unknown error'}`, 'error');
         refreshJobs();
       }
     } catch {
       clearInterval(timer);
+      if (onError) onError();
     }
   }, interval);
 }
