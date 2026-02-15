@@ -1,0 +1,46 @@
+# Example Caddy configuration for audio segmentation GUI
+# This fixes HTTP/3 (QUIC) protocol errors with audio streaming
+
+audio.example.com {
+    # Disable HTTP/3 (QUIC) - causes issues with audio streaming
+    protocols h1 h2
+
+    # Disable compression for audio files (already compressed + breaks streaming)
+    encode {
+        match {
+            not path /api/v1/library/files/*/download
+            not path *.mp3 *.wav *.flac *.ogg *.m4a
+        }
+        zstd gzip
+    }
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Frame-Options "SAMEORIGIN"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+
+    # WebSocket for job updates
+    @websocket {
+        path /ws/*
+        header Connection *Upgrade*
+        header Upgrade websocket
+    }
+    reverse_proxy @websocket backend:8000 {
+        # Explicitly pass WebSocket headers
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+    }
+
+    # All requests to backend
+    reverse_proxy backend:8000 {
+        # Buffer settings for large file streaming
+        flush_interval -1
+    }
+
+    log {
+        output file /var/log/caddy/audio-seg-access.log
+        format json
+    }
+}

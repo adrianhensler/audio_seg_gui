@@ -1,7 +1,8 @@
 """File library management routes."""
 
+import os
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -87,10 +88,107 @@ async def download_file(
     audio_file = result.scalar_one_or_none()
     if not audio_file:
         raise HTTPException(status_code=404, detail="File not found")
+
+    file_path = audio_file.file_path
+    file_size = os.path.getsize(file_path)
+
+    # Check if client requests a range (for audio seeking/streaming)
+    range_header = request.headers.get("range")
+
+    if range_header:
+        # Parse range header per RFC 7233
+        # Supports: bytes=start-end, bytes=start-, bytes=-suffix
+        # Does NOT support multi-range (bytes=0-100,200-300) - falls back to full file
+        try:
+            if not range_header.startswith("bytes="):
+                raise ValueError("Invalid range unit")
+
+            range_spec = range_header[6:]  # Remove "bytes="
+
+            # Reject multi-range requests (not commonly used for audio)
+            if "," in range_spec:
+                # Fall back to full file for multi-range requests
+                range_header = None
+            else:
+                parts = range_spec.split("-", 1)
+
+                if parts[0] and parts[1]:
+                    # bytes=start-end
+                    start = int(parts[0])
+                    end = int(parts[1])
+                elif parts[0] and not parts[1]:
+                    # bytes=start- (from start to end of file)
+                    start = int(parts[0])
+                    end = file_size - 1
+                elif not parts[0] and parts[1]:
+                    # bytes=-suffix (last N bytes)
+                    suffix_length = int(parts[1])
+                    start = max(0, file_size - suffix_length)
+                    end = file_size - 1
+                else:
+                    raise ValueError("Invalid range format")
+
+                # Validate range bounds per RFC 7233
+                if start < 0 or end < 0:
+                    raise ValueError("Negative range values")
+                if start >= file_size:
+                    # Range not satisfiable
+                    raise HTTPException(
+                        status_code=416,
+                        headers={
+                            "Content-Range": f"bytes */{file_size}",
+                        },
+                    )
+
+                # Clamp end to file size
+                end = min(end, file_size - 1)
+
+                # Ensure valid range
+                if start > end:
+                    raise ValueError("Invalid range: start > end")
+
+                chunk_size = end - start + 1
+        except (ValueError, IndexError) as e:
+            # Invalid range header - ignore and return full file
+            range_header = None
+
+    # If we have a valid range, stream it
+    if range_header:
+        # Stream the requested range
+        def iter_file_range():
+            with open(file_path, "rb") as f:
+                f.seek(start)
+                remaining = chunk_size
+                while remaining > 0:
+                    chunk = f.read(min(8192, remaining))
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
+                    yield chunk
+
+        headers = {
+            "Content-Range": f"bytes {start}-{end}/{file_size}",
+            "Accept-Ranges": "bytes",
+            "Content-Length": str(chunk_size),
+            "Content-Disposition": f'inline; filename="{audio_file.original_filename}"',
+        }
+
+        return StreamingResponse(
+            iter_file_range(),
+            status_code=206,  # Partial Content
+            headers=headers,
+            media_type=audio_file.mime_type or "audio/mpeg",
+        )
+
+    # No range request - return full file with range support headers
     return FileResponse(
-        audio_file.file_path,
+        file_path,
         filename=audio_file.original_filename,
         media_type=audio_file.mime_type or "audio/mpeg",
+        headers={
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "public, max-age=3600",
+        },
     )
 
 
