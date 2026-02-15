@@ -332,6 +332,79 @@ For a demo with a few requests per day, monthly costs are typically under $5 (Re
 - User file isolation enforced at DB query level
 - CORS configured for production use (currently wide-open for dev)
 
+## Reverse Proxy Configuration
+
+When deploying behind a reverse proxy (Caddy, nginx, Traefik), specific configuration is required for proper audio streaming and WebSocket support.
+
+### Caddy
+
+**Critical:** Disable HTTP/3 (QUIC) to prevent `ERR_QUIC_PROTOCOL_ERROR` with audio streaming.
+
+See `Caddyfile.example` for a complete working configuration. Key requirements:
+
+```caddyfile
+audio.example.com {
+    # Disable HTTP/3 - causes issues with large file streaming
+    protocols h1 h2
+
+    # Disable compression for audio files (already compressed)
+    encode {
+        match {
+            not path /api/v1/library/files/*/download
+            not path *.mp3 *.wav *.flac *.ogg *.m4a
+        }
+        zstd gzip
+    }
+
+    # WebSocket support for job updates
+    @websocket {
+        path /ws/*
+        header Connection *Upgrade*
+        header Upgrade websocket
+    }
+    reverse_proxy @websocket backend:8000
+
+    # All requests to backend with streaming support
+    reverse_proxy backend:8000 {
+        flush_interval -1  # Don't buffer large file responses
+    }
+}
+```
+
+### nginx
+
+```nginx
+server {
+    listen 80;
+    server_name audio.example.com;
+
+    # Disable buffering for audio downloads
+    proxy_buffering off;
+    proxy_request_buffering off;
+
+    # WebSocket support
+    location /ws/ {
+        proxy_pass http://backend:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+    }
+
+    # Audio downloads - no compression
+    location ~ ^/api/v1/library/files/.*/download {
+        proxy_pass http://backend:8000;
+        gzip off;
+    }
+
+    # All other requests
+    location / {
+        proxy_pass http://backend:8000;
+        proxy_set_header Host $host;
+    }
+}
+```
+
 ## Troubleshooting
 
 ### Jobs stuck in "pending"
@@ -348,6 +421,11 @@ For a demo with a few requests per day, monthly costs are typically under $5 (Re
 
 ### Whisper 404 errors
 - Use version hash, not model path: `WHISPER_VERSION` not `WHISPER_MODEL`
+
+### Audio streaming errors (ERR_QUIC_PROTOCOL_ERROR)
+- Disable HTTP/3 in your reverse proxy (see Reverse Proxy Configuration section)
+- For Caddy, add `protocols h1 h2` to force HTTP/1.1 and HTTP/2 only
+- Ensure audio files are not compressed by the proxy (they're already compressed)
 
 ## License
 
