@@ -75,8 +75,8 @@ async def download_file(
 
     if auth_token:
         payload = decode_access_token(auth_token)
-        if payload and payload.get("sub"):
-            result = await db.execute(select(User).where(User.id == int(payload["sub"])))
+        if payload and payload.get("username"):
+            result = await db.execute(select(User).where(User.username == payload["username"]))
             user = result.scalar_one_or_none()
 
     if not user:

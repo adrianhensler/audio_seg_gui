@@ -5,6 +5,36 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Audio Segmentation</title>
   <link rel="stylesheet" href="/css/main.css?v=5">
+
+  <!-- SSO Token Extraction -->
+  <script>
+    // SSO Token Extraction - runs before page renders
+    (function() {
+      const urlParams = new URLSearchParams(window.location.search);
+      const ssoToken = urlParams.get('auth_token') || urlParams.get('token');
+
+      if (ssoToken) {
+        // Store SSO token (use 'auth_token' to match audio app's API client)
+        localStorage.setItem('auth_token', ssoToken);
+
+        // Clean URL (remove token from address bar for security)
+        const cleanUrl = window.location.origin + window.location.pathname;
+        window.history.replaceState({}, document.title, cleanUrl);
+
+        // Log SSO login (optional)
+        console.log('SSO authentication successful');
+      }
+
+      // Check if user is authenticated
+      const token = localStorage.getItem('auth_token');
+      if (!token && window.location.pathname !== '/login.html') {
+        // Not authenticated and not on login page
+        // Redirect to test.hensler.work for SSO (new users)
+        const currentUrl = encodeURIComponent(window.location.href);
+        window.location.href = `https://test.hensler.work/?return_url=${currentUrl}`;
+      }
+    })();
+  </script>
 </head>
 <body>
   <div class="app-container">
@@ -14,6 +44,7 @@
       <h1>Audio Segmentation</h1>
       <div class="user-info">
         <span id="username-display" class="text-dim text-sm"></span>
+        <a href="https://test.hensler.work/dashboard.html" class="btn btn-sm btn-secondary" style="text-decoration: none;">← Dashboard</a>
         <button class="btn btn-sm btn-secondary" id="logout-btn">Logout</button>
       </div>
     </header>
