@@ -4,25 +4,45 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Audio Segmentation</title>
-  <link rel="stylesheet" href="/css/main.css?v=5">
+  <link rel="stylesheet" href="/css/main.css?v=6">
 
   <!-- SSO Token Extraction -->
   <script>
     // SSO Token Extraction - runs before page renders
     (function() {
       const urlParams = new URLSearchParams(window.location.search);
-      const ssoToken = urlParams.get('auth_token') || urlParams.get('token');
+      const exchangeCode = urlParams.get('code');
+      // Legacy direct-token params kept for backwards compatibility
+      const legacyToken = urlParams.get('auth_token') || urlParams.get('token');
 
-      if (ssoToken) {
-        // Store SSO token (use 'auth_token' to match audio app's API client)
-        localStorage.setItem('auth_token', ssoToken);
-
-        // Clean URL (remove token from address bar for security)
+      if (exchangeCode) {
+        // Clean URL immediately so the code never lingers in address bar
         const cleanUrl = window.location.origin + window.location.pathname;
         window.history.replaceState({}, document.title, cleanUrl);
 
-        // Log SSO login (optional)
-        console.log('SSO authentication successful');
+        // Redeem one-time code for the real JWT
+        fetch('https://test.hensler.work/api/auth/redeem-sso-code', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: exchangeCode }),
+        })
+          .then(function(r) { return r.ok ? r.json() : Promise.reject(r.status); })
+          .then(function(data) {
+            localStorage.setItem('auth_token', data.token);
+            console.log('SSO authentication successful');
+            // Reload so the now-authenticated app initialises cleanly
+            window.location.reload();
+          })
+          .catch(function() {
+            window.location.href = 'https://test.hensler.work/';
+          });
+        return; // halt inline auth check; reload above will re-run this block
+      }
+
+      if (legacyToken) {
+        localStorage.setItem('auth_token', legacyToken);
+        const cleanUrl = window.location.origin + window.location.pathname;
+        window.history.replaceState({}, document.title, cleanUrl);
       }
 
       // Check if user is authenticated
@@ -55,6 +75,8 @@
       <div class="nav-item active" data-view="upload">&#x1f4c1; Upload &amp; Separate</div>
       <div class="nav-item" data-view="generate">&#x1f3a4; Generate Audio</div>
       <div class="nav-item" data-view="mix">&#x1f39b;&#xfe0f; Mix Audio</div>
+
+      <div class="nav-item" data-view="image-edit">&#x1f5bc;&#xfe0f; Image Editor</div>
 
       <div class="nav-section">Manage</div>
       <div class="nav-item" data-view="library">&#x1f4da; File Library</div>
@@ -258,6 +280,133 @@
         </div>
       </section>
 
+      <!-- ── Image Editor View ───────────────────────────────────── -->
+      <section id="view-image-edit" class="hidden">
+
+        <!-- Upload card -->
+        <div class="card">
+          <h2>Upload Image</h2>
+          <div class="upload-zone" id="img-upload-zone">
+            <div class="icon">&#x1f5bc;&#xfe0f;</div>
+            <div class="label">Drop an image here or click to browse</div>
+            <div class="hint">Supports JPG, PNG, WEBP, GIF, BMP (max 100MB)</div>
+          </div>
+          <input type="file" id="img-file-input" accept="image/*" class="hidden">
+
+          <div class="hidden mt-16" id="img-uploaded-card">
+            <img id="img-upload-thumb" class="img-upload-thumb" src="" alt="Preview">
+            <div class="file-row" style="padding: 0;">
+              <span class="file-type-badge">image</span>
+              <span class="file-name" id="img-upload-name"></span>
+              <span class="file-meta" id="img-upload-size"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Operations card -->
+        <div class="card hidden" id="img-operations-card">
+          <h2>Operations</h2>
+          <div class="tabs">
+            <div class="tab active" data-img-tab="bg-removal">Remove BG</div>
+            <div class="tab" data-img-tab="upscale">Upscale</div>
+            <div class="tab" data-img-tab="colorize">Colorize</div>
+            <div class="tab" data-img-tab="face-restore">Face Restore</div>
+            <div class="tab" data-img-tab="person-removal">Remove People</div>
+          </div>
+
+          <!-- Remove Background -->
+          <div id="img-panel-bg-removal" class="img-tab-panel">
+            <p class="text-dim text-sm" style="margin-bottom:16px;">Removes the background and returns a transparent PNG.</p>
+            <button class="btn btn-primary" id="btn-bg-removal">Remove Background</button>
+          </div>
+
+          <!-- Upscale -->
+          <div id="img-panel-upscale" class="img-tab-panel hidden">
+            <div class="flex gap-16">
+              <div class="form-group" style="flex:1">
+                <label for="upscale-scale">Scale factor</label>
+                <select id="upscale-scale">
+                  <option value="2">2× upscale</option>
+                  <option value="4">4× upscale</option>
+                </select>
+              </div>
+            </div>
+            <label class="radio-label" style="margin-bottom:16px; display:inline-flex;">
+              <input type="checkbox" id="upscale-face-enhance"> Enhance faces
+            </label>
+            <br>
+            <button class="btn btn-primary" id="btn-upscale">Upscale Image</button>
+          </div>
+
+          <!-- Colorize -->
+          <div id="img-panel-colorize" class="img-tab-panel hidden">
+            <div class="form-group">
+              <label>Color intensity (render factor): <span id="colorize-factor-val">35</span></label>
+              <input type="range" id="colorize-factor" min="7" max="40" value="35" style="width:100%; margin-top:4px;">
+            </div>
+            <button class="btn btn-primary" id="btn-colorize">Colorize Image</button>
+          </div>
+
+          <!-- Face Restore -->
+          <div id="img-panel-face-restore" class="img-tab-panel hidden">
+            <div class="form-group">
+              <label for="face-scale">Output scale</label>
+              <select id="face-scale">
+                <option value="2">2× (default)</option>
+                <option value="4">4×</option>
+                <option value="1">1× (no upscale)</option>
+              </select>
+            </div>
+            <button class="btn btn-primary" id="btn-face-restore">Restore Faces</button>
+          </div>
+
+          <!-- Remove People -->
+          <div id="img-panel-person-removal" class="img-tab-panel hidden">
+            <div class="form-group">
+              <label>Mode</label>
+              <div class="flex gap-8" style="flex-wrap:wrap;">
+                <label class="radio-label">
+                  <input type="radio" name="person-mode" value="all" checked> Remove all people
+                </label>
+                <label class="radio-label">
+                  <input type="radio" name="person-mode" value="click"> Keep subject (click)
+                </label>
+                <label class="radio-label">
+                  <input type="radio" name="person-mode" value="text"> Keep subject (text)
+                </label>
+              </div>
+            </div>
+
+            <!-- Click mode UI -->
+            <div id="person-click-ui" class="hidden">
+              <p class="text-dim text-sm" style="margin-bottom:8px;">Click the person you want to <strong>keep</strong>.</p>
+              <div class="clickable-image-wrapper" id="image-click-target">
+                <img id="image-click-preview" src="" alt="Click to select subject">
+                <div id="click-marker" class="click-dot hidden"></div>
+              </div>
+              <span class="text-dim text-sm" id="click-coords-display"></span>
+            </div>
+
+            <!-- Text mode UI -->
+            <div id="person-text-ui" class="hidden mt-16">
+              <div class="form-group">
+                <label for="person-text-prompt">Describe the person/subject to keep</label>
+                <input type="text" id="person-text-prompt" placeholder='e.g. "person in white hat", "woman on the right"'>
+              </div>
+            </div>
+
+            <button class="btn btn-primary mt-16" id="btn-person-removal">Remove People</button>
+          </div>
+        </div>
+
+        <!-- Results card -->
+        <div class="card hidden" id="img-results-card">
+          <h2>Result</h2>
+          <div class="image-before-after" id="img-results-grid"></div>
+        </div>
+
+      </section>
+
     </main>
   </div>
 
@@ -360,6 +509,6 @@
   </div>
 
   <script src="/js/api.js?v=7"></script>
-  <script src="/js/app.js?v=7"></script>
+  <script src="/js/app.js?v=8"></script>
 </body>
 </html>
