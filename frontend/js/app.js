@@ -7,6 +7,9 @@ const api = new APIClient();
 let currentView = 'upload';
 let currentUser = null;
 let lastUploadedFileId = null;
+let lastUploadedImageFileId = null;
+let lastImageClickX = null;
+let lastImageClickY = null;
 let mixerTracks = [];
 let ws = null;
 let samAudioAvailable = false;
@@ -46,6 +49,28 @@ const JOB_STATUS_MESSAGES = {
     _default: {
       0: 'Queued...', 10: 'Starting transcription...', 20: 'Uploading audio...',
       40: 'Running Whisper model...', 80: 'Processing results...', 100: 'Transcription complete!',
+    },
+  },
+  image_editing: {
+    bg_removal: {
+      0: 'Queued...', 10: 'Starting...', 30: 'Uploading image...',
+      50: 'Removing background...', 70: 'Saving result...', 100: 'Done!',
+    },
+    upscale: {
+      0: 'Queued...', 10: 'Starting...', 30: 'Uploading image...',
+      50: 'Upscaling...', 70: 'Saving result...', 100: 'Done!',
+    },
+    colorize: {
+      0: 'Queued...', 10: 'Starting...', 30: 'Uploading image...',
+      50: 'Colorizing...', 70: 'Saving result...', 100: 'Done!',
+    },
+    face_restore: {
+      0: 'Queued...', 10: 'Starting...', 30: 'Uploading image...',
+      50: 'Restoring faces...', 70: 'Saving result...', 100: 'Done!',
+    },
+    person_removal: {
+      0: 'Queued...', 10: 'Starting...', 25: 'Uploading image...',
+      40: 'Segmenting...', 65: 'Inpainting removed areas...', 85: 'Saving result...', 100: 'Done!',
     },
   },
 };
@@ -125,6 +150,10 @@ function updateInlineProgress(jobId, progressPercent, jobType, engine, status) {
 
 // ── Init ─────────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', async () => {
+  // SSO redemption is in flight — the head script will reload on success
+  // or redirect on failure. Do nothing here to avoid a premature redirect.
+  if (window.__ssoRedemptionPending) return;
+
   if (!api.getToken()) {
     window.location.href = '/login.html';
     return;
@@ -146,6 +175,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupLibrary();
   setupSessions();
   setupSepModal();
+  setupImageEdit();
   setupWebSocket();
   refreshJobs();
   loadSeparationConfig();
@@ -856,6 +886,185 @@ function pollJob(jobId, onComplete, options = {}) {
       if (onError) onError();
     }
   }, interval);
+}
+
+// ── Image Editor ─────────────────────────────────────────────────────
+function setupImageEdit() {
+  const zone = document.getElementById('img-upload-zone');
+  const input = document.getElementById('img-file-input');
+
+  zone.addEventListener('click', () => input.click());
+  zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('drag-over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+  zone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    zone.classList.remove('drag-over');
+    if (e.dataTransfer.files.length) handleImageUpload(e.dataTransfer.files[0]);
+  });
+  input.addEventListener('change', () => {
+    if (input.files.length) handleImageUpload(input.files[0]);
+    input.value = '';
+  });
+
+  // Tab switching
+  document.querySelectorAll('[data-img-tab]').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('[data-img-tab]').forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      document.querySelectorAll('.img-tab-panel').forEach(p => p.classList.add('hidden'));
+      document.getElementById(`img-panel-${tab.dataset.imgTab}`).classList.remove('hidden');
+    });
+  });
+
+  // Colorize range live value
+  const factorRange = document.getElementById('colorize-factor');
+  factorRange.addEventListener('input', () => {
+    document.getElementById('colorize-factor-val').textContent = factorRange.value;
+  });
+
+  // Person removal mode switching
+  document.querySelectorAll('input[name="person-mode"]').forEach(radio => {
+    radio.addEventListener('change', () => {
+      const mode = radio.value;
+      document.getElementById('person-click-ui').classList.toggle('hidden', mode !== 'click');
+      document.getElementById('person-text-ui').classList.toggle('hidden', mode !== 'text');
+    });
+  });
+
+  // Click-to-select for person removal
+  document.getElementById('image-click-target').addEventListener('click', (e) => {
+    const img = document.getElementById('image-click-preview');
+    const rect = img.getBoundingClientRect();
+    lastImageClickX = (e.clientX - rect.left) / rect.width;
+    lastImageClickY = (e.clientY - rect.top) / rect.height;
+    const marker = document.getElementById('click-marker');
+    marker.style.left = `${lastImageClickX * 100}%`;
+    marker.style.top = `${lastImageClickY * 100}%`;
+    marker.classList.remove('hidden');
+    document.getElementById('click-coords-display').textContent =
+      `Selected at (${(lastImageClickX * 100).toFixed(1)}%, ${(lastImageClickY * 100).toFixed(1)}%)`;
+  });
+
+  // Operation buttons
+  document.getElementById('btn-bg-removal').addEventListener('click', () => startImageOp('bg-removal'));
+  document.getElementById('btn-upscale').addEventListener('click', () => startImageOp('upscale'));
+  document.getElementById('btn-colorize').addEventListener('click', () => startImageOp('colorize'));
+  document.getElementById('btn-face-restore').addEventListener('click', () => startImageOp('face-restore'));
+  document.getElementById('btn-person-removal').addEventListener('click', () => startImageOp('person-removal'));
+}
+
+async function handleImageUpload(file) {
+  toast('Uploading image...', 'info');
+  try {
+    const result = await api.upload('/api/v1/upload/image', file);
+    lastUploadedImageFileId = result.id;
+    toast('Image uploaded', 'success');
+
+    // Show thumbnail
+    document.getElementById('img-uploaded-card').classList.remove('hidden');
+    document.getElementById('img-upload-thumb').src = api.downloadUrl(result.id);
+    document.getElementById('img-upload-name').textContent = result.original_filename;
+    document.getElementById('img-upload-size').textContent = formatSize(result.file_size);
+
+    // Update click-preview image (for person removal click mode)
+    document.getElementById('image-click-preview').src = api.downloadUrl(result.id);
+    document.getElementById('click-marker').classList.add('hidden');
+    lastImageClickX = null;
+    lastImageClickY = null;
+
+    // Show operations card
+    document.getElementById('img-operations-card').classList.remove('hidden');
+
+    // Hide previous results
+    document.getElementById('img-results-card').classList.add('hidden');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function startImageOp(operation) {
+  if (!lastUploadedImageFileId) {
+    toast('Upload an image first', 'error');
+    return;
+  }
+
+  let endpoint;
+  let body = { file_id: lastUploadedImageFileId };
+
+  if (operation === 'bg-removal') {
+    endpoint = '/api/v1/image-editing/bg-removal/start';
+
+  } else if (operation === 'upscale') {
+    endpoint = '/api/v1/image-editing/upscale/start';
+    body.scale = parseInt(document.getElementById('upscale-scale').value) || 2;
+    body.face_enhance = document.getElementById('upscale-face-enhance').checked;
+
+  } else if (operation === 'colorize') {
+    endpoint = '/api/v1/image-editing/colorize/start';
+    body.render_factor = parseInt(document.getElementById('colorize-factor').value) || 35;
+
+  } else if (operation === 'face-restore') {
+    endpoint = '/api/v1/image-editing/face-restore/start';
+    body.scale = parseInt(document.getElementById('face-scale').value) || 2;
+
+  } else if (operation === 'person-removal') {
+    endpoint = '/api/v1/image-editing/person-removal/start';
+    body.mode = document.querySelector('input[name="person-mode"]:checked')?.value || 'all';
+    if (body.mode === 'click') {
+      if (lastImageClickX === null) { toast('Click the person to keep first', 'error'); return; }
+      body.click_x = lastImageClickX;
+      body.click_y = lastImageClickY;
+    } else if (body.mode === 'text') {
+      body.subject_description = document.getElementById('person-text-prompt').value.trim();
+      if (!body.subject_description) { toast('Describe the subject to keep', 'error'); return; }
+    }
+  }
+
+  // Derive operation key for status messages (bg-removal → bg_removal)
+  const opKey = operation.replace(/-/g, '_');
+  const btnId = `btn-${operation}`;
+  const btn = document.getElementById(btnId);
+  setButtonLoading(btn, true);
+
+  try {
+    const job = await api.post(endpoint, body);
+    toast('Job queued', 'success');
+    createInlineProgress('img-operations-card', job.id, 'image_editing', opKey);
+    pollJob(job.id, (j) => {
+      setButtonLoading(btn, false);
+      displayImageResult(j);
+    }, {
+      onProgress: (j) => updateInlineProgress(j.id, j.progress_percent, 'image_editing', opKey, j.status),
+      onError: () => setButtonLoading(btn, false),
+    });
+  } catch (err) {
+    setButtonLoading(btn, false);
+    toast(err.message, 'error');
+  }
+}
+
+function displayImageResult(job) {
+  if (!job.output_data?.result_file_id) return;
+  const { result_file_id, operation } = job.output_data;
+  const opLabel = (operation || '').replace(/_/g, ' ');
+
+  document.getElementById('img-results-card').classList.remove('hidden');
+  document.getElementById('img-results-grid').innerHTML = `
+    <div class="ba-panel">
+      <div class="ba-label">Before</div>
+      <img src="${api.downloadUrl(lastUploadedImageFileId)}" alt="Original">
+    </div>
+    <div class="ba-panel">
+      <div class="ba-label">After &mdash; ${opLabel}</div>
+      <img src="${api.downloadUrl(result_file_id)}" alt="Result">
+      <a class="btn btn-sm btn-secondary" href="${api.downloadUrl(result_file_id)}" download>
+        Download Result
+      </a>
+    </div>
+  `;
+
+  // Scroll results into view
+  document.getElementById('img-results-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // ── Toast Notifications ──────────────────────────────────────────────
