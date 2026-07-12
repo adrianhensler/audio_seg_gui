@@ -16,6 +16,11 @@
       const legacyToken = urlParams.get('auth_token') || urlParams.get('token');
 
       if (exchangeCode) {
+        // Signal app.js to stand down — it must not redirect while we redeem.
+        // On success we reload (token now in localStorage); on failure we redirect.
+        // Either way app.js's DOMContentLoaded will never need to act this cycle.
+        window.__ssoRedemptionPending = true;
+
         // Clean URL immediately so the code never lingers in address bar
         const cleanUrl = window.location.origin + window.location.pathname;
         window.history.replaceState({}, document.title, cleanUrl);
