@@ -10,7 +10,7 @@ url = os.environ.get('DATABASE_URL','')
 host = url.split('@')[1].split(':')[0] if '@' in url else 'localhost'
 s = socket.socket(); s.settimeout(2)
 try: s.connect((host, 5432)); s.close(); sys.exit(0)
-except: sys.exit(1)
+except Exception: sys.exit(1)  # bare except also caught sys.exit(0)
 " && break
   echo "  Attempt $i/30 - waiting..."
   sleep 2
