@@ -20,6 +20,7 @@ router = APIRouter(prefix="/api/v1/library", tags=["library"])
 @router.get("/files", response_model=list[AudioFileResponse])
 async def list_files(
     file_type: str | None = None,
+    category: str | None = None,
     search: str | None = None,
     tag_id: int | None = None,
     offset: int = Query(0, ge=0),
@@ -31,6 +32,8 @@ async def list_files(
 
     if file_type:
         query = query.where(AudioFile.file_type == file_type)
+    if category:
+        query = query.where(AudioFile.file_category == category)
     if search:
         query = query.where(AudioFile.original_filename.ilike(f"%{search}%"))
     if tag_id:

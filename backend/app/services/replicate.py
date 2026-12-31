@@ -44,19 +44,32 @@ class ReplicateService:
                 raise ValueError("Invalid REPLICATE_API_TOKEN")
             return username
 
-    async def upload_file(self, file_path: str) -> str:
+    async def upload_file(self, file_path: str, mime_type: str | None = None) -> str:
         """
         Upload a file to Replicate's file hosting.
         Falls back to base64 data URI if the API doesn't return a URL.
+        mime_type is auto-detected from the file extension if not provided.
         """
         path = Path(file_path)
+        if mime_type is None:
+            suffix = path.suffix.lower().lstrip(".")
+            _image_types = {
+                "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+                "webp": "image/webp", "gif": "image/gif", "bmp": "image/bmp",
+            }
+            _audio_types = {
+                "wav": "audio/wav", "mp3": "audio/mpeg", "flac": "audio/flac",
+                "ogg": "audio/ogg", "m4a": "audio/mp4",
+            }
+            mime_type = _image_types.get(suffix) or _audio_types.get(suffix) or "audio/wav"
+
         try:
             async with httpx.AsyncClient(timeout=120.0) as client:
                 with open(path, "rb") as f:
                     resp = await client.post(
                         f"{API_BASE}/files",
                         headers={"Authorization": f"Bearer {self.api_token}"},
-                        files={"content": (path.name, f, "audio/wav")},
+                        files={"content": (path.name, f, mime_type)},
                     )
                     resp.raise_for_status()
                     data = resp.json()
@@ -71,9 +84,7 @@ class ReplicateService:
         # Fallback: base64 data URI
         with open(path, "rb") as f:
             b64 = base64.b64encode(f.read()).decode()
-        suffix = path.suffix.lstrip(".")
-        mime = f"audio/{suffix}" if suffix else "audio/wav"
-        return f"data:{mime};base64,{b64}"
+        return f"data:{mime_type};base64,{b64}"
 
     async def run_prediction(
         self,

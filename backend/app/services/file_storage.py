@@ -11,7 +11,7 @@ settings = get_settings()
 
 def ensure_storage_dirs():
     """Create storage directories if they don't exist."""
-    for subdir in ("uploads", "generated", "mixed", "separated"):
+    for subdir in ("uploads", "generated", "mixed", "separated", "images"):
         Path(settings.STORAGE_PATH, subdir).mkdir(parents=True, exist_ok=True)
 
 
@@ -46,6 +46,13 @@ def get_mixed_path(job_id: int) -> str:
     """Get the path for a mixed audio file."""
     ensure_storage_dirs()
     return os.path.join(settings.STORAGE_PATH, "mixed", f"mix_{job_id}.wav")
+
+
+def get_image_path(user_id: int, operation: str, ext: str = "png") -> str:
+    """Get the path for a processed image file."""
+    ensure_storage_dirs()
+    filename = f"{user_id}_{uuid.uuid4().hex}_{operation}.{ext}"
+    return os.path.join(settings.STORAGE_PATH, "images", filename)
 
 
 def delete_file(file_path: str) -> bool:

@@ -10,6 +10,7 @@ class AudioFileResponse(BaseModel):
     file_size: int
     duration_seconds: float | None = None
     file_type: str
+    file_category: str = "audio"
     mime_type: str | None = None
     metadata_json: dict | None = None
     created_at: datetime

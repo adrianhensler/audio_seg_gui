@@ -22,7 +22,8 @@ class AudioFile(Base):
     file_path: Mapped[str] = mapped_column(String(500))
     file_size: Mapped[int] = mapped_column(Integer)
     duration_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
-    file_type: Mapped[str] = mapped_column(String(50), index=True)  # upload, generated, mixed, stem
+    file_type: Mapped[str] = mapped_column(String(50), index=True)  # upload, generated, mixed, stem, image_processed
+    file_category: Mapped[str] = mapped_column(String(20), default="audio", server_default="audio", nullable=False)
     mime_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
     metadata_json: Mapped[dict | None] = mapped_column("metadata", JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
