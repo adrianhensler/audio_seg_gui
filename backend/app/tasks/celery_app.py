@@ -14,6 +14,7 @@ celery_app = Celery(
         "app.tasks.mixing",
         "app.tasks.sam_audio",
         "app.tasks.transcription",
+        "app.tasks.image_editing",
     ],
 )
 

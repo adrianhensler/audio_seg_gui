@@ -451,6 +451,75 @@ textarea { resize: vertical; min-height: 80px; }
   50% { opacity: 0.4; }
 }
 
+/* ── Image Editor ─────────────────────────────────────────────────── */
+.image-before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+
+.image-before-after .ba-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.image-before-after .ba-label {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-dim);
+  font-weight: 600;
+}
+
+.image-before-after img {
+  width: 100%;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  display: block;
+}
+
+.img-upload-thumb {
+  max-height: 180px;
+  width: auto;
+  max-width: 100%;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  display: block;
+  margin-bottom: 10px;
+}
+
+.clickable-image-wrapper {
+  position: relative;
+  display: inline-block;
+  cursor: crosshair;
+}
+
+.clickable-image-wrapper img {
+  max-width: 100%;
+  max-height: 300px;
+  border-radius: var(--radius);
+  border: 2px solid var(--primary);
+  display: block;
+}
+
+.click-dot {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--primary);
+  border: 2px solid #fff;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  box-shadow: 0 0 6px rgba(102, 126, 234, 0.8);
+}
+
+.job-item .job-type.image_editing {
+  background: rgba(246, 173, 85, 0.2);
+  color: var(--warning);
+}
+
 /* ── Utility ──────────────────────────────────────────────────────── */
 .hidden { display: none !important; }
 .flex { display: flex; }

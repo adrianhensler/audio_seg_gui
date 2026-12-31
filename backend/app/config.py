@@ -32,6 +32,15 @@ class Settings(BaseSettings):
     # Modal SAM Audio (base workspace URL prefix, e.g. "https://adrianhensler")
     MODAL_SAM_AUDIO_URL: str = ""
 
+    # Image editing model identifiers (owner/model format, latest version resolved by Replicate)
+    IMAGE_BG_REMOVAL_MODEL: str = "lucataco/remove-bg"
+    IMAGE_UPSCALE_MODEL: str = "nightmareai/real-esrgan"
+    IMAGE_COLORIZE_MODEL: str = "arielreplicate/deoldify_image"
+    IMAGE_FACE_RESTORE_MODEL: str = "tencentarc/gfpgan"
+    IMAGE_SAM_MODEL: str = "meta/sam-2"
+    IMAGE_GROUNDED_SAM_MODEL: str = "adirik/grounded-sam-2"
+    IMAGE_INPAINT_MODEL: str = "stability-ai/stable-diffusion-2-inpainting"
+
     # File Storage
     STORAGE_PATH: str = str(Path(__file__).resolve().parent.parent.parent / "storage")
     MAX_UPLOAD_SIZE_MB: int = 100
